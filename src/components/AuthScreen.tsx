@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { SpecularGlassCard } from './SpecularGlassCard';
 import { BrandLogo } from './BrandLogo';
 import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
-import { Eye, EyeOff, Lock, User, Mail, ArrowRight, ShieldCheck, Sparkles } from 'lucide-react';
+import { Eye, EyeOff, Lock, User, Mail, ArrowRight, ShieldCheck, Sparkles, KeyRound } from 'lucide-react';
 
 export interface RegisteredAccount {
   id: string;
@@ -111,6 +111,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [savedAccounts, setSavedAccounts] = useState<RegisteredAccount[]>([]);
 
+  // Specific Sign-In error state flags & reset password workflow
+  const [missingAccountEmail, setMissingAccountEmail] = useState<string | null>(null);
+  const [resetPasswordAccount, setResetPasswordAccount] = useState<RegisteredAccount | null>(null);
+  const [resetNewPasswordInput, setResetNewPasswordInput] = useState('');
+  const [resetConfirmInput, setResetConfirmInput] = useState('');
+
   useEffect(() => {
     setSavedAccounts(getRegisteredAccounts());
   }, []);
@@ -121,11 +127,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
     triggerNavHaptic('tab');
     setAuthMode(mode);
     setErrorMessage(null);
+    setMissingAccountEmail(null);
+    setResetPasswordAccount(null);
+  };
+
+  const handleSwitchToSignUpWithEmail = (email: string) => {
+    void playPureDewPluck('tab');
+    triggerNavHaptic('tab');
+    setAuthMode('signup');
+    setUsernameInput(email);
+    setFullNameInput(email.split('@')[0] || email);
+    setMissingAccountEmail(null);
+    setResetPasswordAccount(null);
+    setErrorMessage(null);
   };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setMissingAccountEmail(null);
+    setResetPasswordAccount(null);
 
     const cleanUsername = usernameInput.trim().toLowerCase();
     const cleanPassword = passwordInput.trim();
@@ -174,13 +195,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
       triggerNavHaptic('camera');
       onLoginSuccess(newUserId, cleanName, true);
     } else {
-      const passwordHash = await hashPasswordString(cleanPassword);
-      const found = accounts.find(
-        (a) => a.username.toLowerCase() === cleanUsername && a.passwordHash === passwordHash
-      );
+      const found = accounts.find((a) => a.username.toLowerCase() === cleanUsername);
 
       if (!found) {
-        setErrorMessage('Invalid username/email or password. Please check your credentials.');
+        setMissingAccountEmail(cleanUsername);
+        setErrorMessage('No account found on this device/URL for this email. Local accounts are stored per browser/app.');
+        return;
+      }
+
+      const passwordHash = await hashPasswordString(cleanPassword);
+      if (found.passwordHash !== passwordHash) {
+        setResetPasswordAccount(found);
+        setErrorMessage('Incorrect password for this account. Try again or reset your local password.');
         return;
       }
 
@@ -194,6 +220,38 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
       triggerNavHaptic('camera');
       onLoginSuccess(found.id, found.name, false);
     }
+  };
+
+  const handleResetLocalPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetPasswordAccount) return;
+    setErrorMessage(null);
+
+    const cleanNew = resetNewPasswordInput.trim();
+    if (cleanNew.length < 4) {
+      setErrorMessage('New password must be at least 4 characters.');
+      return;
+    }
+    if (cleanNew !== resetConfirmInput.trim()) {
+      setErrorMessage('Passwords do not match.');
+      return;
+    }
+
+    const newHash = await hashPasswordString(cleanNew);
+    const accounts = getRegisteredAccounts();
+    const updatedAccounts = accounts.map((acc) =>
+      acc.id === resetPasswordAccount.id ? { ...acc, passwordHash: newHash } : acc
+    );
+    saveRegisteredAccounts(updatedAccounts);
+    saveStoredSession({
+      isAuthenticated: true,
+      activeUserId: resetPasswordAccount.id,
+      username: resetPasswordAccount.username,
+    });
+
+    void playPureDewPluck('camera');
+    triggerNavHaptic('camera');
+    onLoginSuccess(resetPasswordAccount.id, resetPasswordAccount.name, false);
   };
 
   const handleGuestLogin = () => {
@@ -213,6 +271,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
     triggerNavHaptic('tab');
     setUsernameInput(acc.username);
     setErrorMessage(null);
+    setMissingAccountEmail(null);
+    setResetPasswordAccount(null);
   };
 
   return (
@@ -271,7 +331,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
             </div>
 
             {/* Saved Profiles Vault Pills */}
-            {authMode === 'signin' && savedAccounts.length > 0 && (
+            {authMode === 'signin' && savedAccounts.length > 0 && !resetPasswordAccount && (
               <div className="space-y-2">
                 <span className="text-[11px] font-semibold text-[#8E8D8C] block">Saved Profiles on Device</span>
                 <div className="flex flex-wrap gap-2">
@@ -298,76 +358,37 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
             )}
 
             {errorMessage && (
-              <div className="p-3.5 bg-[#D41514]/15 border border-[#D41514]/50 rounded-2xl text-xs text-[#E63946] leading-relaxed">
-                {errorMessage}
+              <div className="p-3.5 bg-[#D41514]/15 border border-[#D41514]/50 rounded-2xl text-xs text-[#E63946] space-y-2 leading-relaxed">
+                <p>{errorMessage}</p>
+                {missingAccountEmail && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchToSignUpWithEmail(missingAccountEmail)}
+                      className="glass-btn-crimson px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 text-white shadow-[0_0_12px_rgba(212,21,20,0.4)]"
+                    >
+                      <span>Create Account with this Email →</span>
+                    </button>
+                  </div>
+                )}
+                {resetPasswordAccount && !resetPasswordAccount && null}
               </div>
             )}
 
-            <form onSubmit={handleAuthSubmit} className="space-y-4">
-              {authMode === 'signup' && (
+            {resetPasswordAccount ? (
+              <form onSubmit={handleResetLocalPasswordSubmit} className="space-y-4">
+                <div className="glass-subcard p-4 rounded-2xl space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#CDCBCA]">
+                    <KeyRound className="w-4 h-4 text-[#D41514]" />
+                    <span>Reset Local Password for {resetPasswordAccount.username}</span>
+                  </div>
+                  <p className="text-[11px] text-[#8E8D8C] leading-relaxed">
+                    Set a new password for your local device account without losing your saved meals or body metrics.
+                  </p>
+                </div>
+
                 <div>
-                  <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">Full Name</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
-                      <User className="w-4 h-4" />
-                    </div>
-                    <input
-                      type="text"
-                      required
-                      value={fullNameInput}
-                      onChange={(e) => setFullNameInput(e.target.value)}
-                      placeholder="e.g. Alex Morgan"
-                      className="glass-well w-full rounded-xl pl-10 pr-4 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">Email or Username</label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
-                    <Mail className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    value={usernameInput}
-                    onChange={(e) => setUsernameInput(e.target.value)}
-                    placeholder="e.g. alex@dietz.app or alex"
-                    className="glass-well w-full rounded-xl pl-10 pr-4 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">Password</label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="••••••••"
-                    className="glass-well w-full rounded-xl pl-10 pr-11 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[#8E8D8C] hover:text-[#CDCBCA] transition-colors"
-                    aria-label="Toggle password visibility"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {authMode === 'signup' && (
-                <div>
-                  <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">Confirm Password</label>
+                  <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">New Password</label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
                       <Lock className="w-4 h-4" />
@@ -375,37 +396,180 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
-                      value={confirmPasswordInput}
-                      onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                      value={resetNewPasswordInput}
+                      onChange={(e) => setResetNewPasswordInput(e.target.value)}
+                      placeholder="••••••••"
+                      className="glass-well w-full rounded-xl pl-10 pr-11 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">Confirm New Password</label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={resetConfirmInput}
+                      onChange={(e) => setResetConfirmInput(e.target.value)}
                       placeholder="••••••••"
                       className="glass-well w-full rounded-xl pl-10 pr-4 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
                     />
                   </div>
                 </div>
-              )}
 
-              {authMode === 'signin' && (
-                <div className="flex items-center justify-between text-xs">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={keepSignedIn}
-                      onChange={(e) => setKeepSignedIn(e.target.checked)}
-                      className="rounded accent-[#D41514] w-4 h-4 cursor-pointer"
-                    />
-                    <span className="text-[#8E8D8C]">Keep me signed in</span>
-                  </label>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetPasswordAccount(null);
+                      setErrorMessage(null);
+                    }}
+                    className="glass-btn-silver flex-1 py-3 px-4 rounded-xl font-semibold text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="glass-btn-crimson flex-1 py-3 px-4 rounded-xl font-semibold text-xs shadow-[0_0_20px_rgba(212,21,20,0.4)] flex items-center justify-center gap-1.5"
+                  >
+                    <span>Save New Password</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
                 </div>
-              )}
+              </form>
+            ) : (
+              <form onSubmit={handleAuthSubmit} className="space-y-4">
+                {authMode === 'signup' && (
+                  <div>
+                    <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">Full Name</label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
+                        <User className="w-4 h-4" />
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={fullNameInput}
+                        onChange={(e) => setFullNameInput(e.target.value)}
+                        placeholder="e.g. Alex Morgan"
+                        className="glass-well w-full rounded-xl pl-10 pr-4 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
+                      />
+                    </div>
+                  </div>
+                )}
 
-              <button
-                type="submit"
-                className="w-full py-3.5 px-4 rounded-xl font-semibold text-sm bg-[#D41514] hover:bg-[#b81110] text-white shadow-[0_0_20px_rgba(212,21,20,0.4)] transition-all active:scale-[0.98] flex items-center justify-center gap-2"
-              >
-                <span>{authMode === 'signin' ? 'Sign In to x Diet z' : 'Create Account & Start'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
+                <div>
+                  <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">Email or Username</label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={usernameInput}
+                      onChange={(e) => {
+                        setUsernameInput(e.target.value);
+                        if (missingAccountEmail) setMissingAccountEmail(null);
+                      }}
+                      placeholder="e.g. alex@dietz.app or alex"
+                      className="glass-well w-full rounded-xl pl-10 pr-4 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">Password</label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      placeholder="••••••••"
+                      className="glass-well w-full rounded-xl pl-10 pr-11 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[#8E8D8C] hover:text-[#CDCBCA] transition-colors"
+                      aria-label="Toggle password visibility"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {authMode === 'signin' && errorMessage && errorMessage.includes('Incorrect password') && (
+                  <div className="text-left">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const accounts = getRegisteredAccounts();
+                        const found = accounts.find((a) => a.username.toLowerCase() === usernameInput.trim().toLowerCase());
+                        if (found) {
+                          setResetPasswordAccount(found);
+                          setErrorMessage(null);
+                        } else {
+                          setErrorMessage('Please enter a valid signed-in email first.');
+                        }
+                      }}
+                      className="text-xs text-[#D41514] hover:text-[#ff3b30] font-semibold underline underline-offset-2 transition-colors"
+                    >
+                      Reset Local Password
+                    </button>
+                  </div>
+                )}
+
+                {authMode === 'signup' && (
+                  <div>
+                    <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">Confirm Password</label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
+                        <Lock className="w-4 h-4" />
+                      </div>
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        value={confirmPasswordInput}
+                        onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                        placeholder="••••••••"
+                        className="glass-well w-full rounded-xl pl-10 pr-4 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {authMode === 'signin' && (
+                  <div className="flex items-center justify-between text-xs">
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={keepSignedIn}
+                        onChange={(e) => setKeepSignedIn(e.target.checked)}
+                        className="rounded accent-[#D41514] w-4 h-4 cursor-pointer"
+                      />
+                      <span className="text-[#8E8D8C]">Keep me signed in</span>
+                    </label>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full py-3.5 px-4 rounded-xl font-semibold text-sm bg-[#D41514] hover:bg-[#b81110] text-white shadow-[0_0_20px_rgba(212,21,20,0.4)] transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+                >
+                  <span>{authMode === 'signin' ? 'Sign In to x Diet z' : 'Create Account & Start'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </form>
+            )}
 
             <div className="relative flex py-1 items-center">
               <div className="flex-grow border-t border-[#CDCBCA]/15" />

@@ -148,7 +148,7 @@ export function hasValidUserProfileMetrics(profile: Partial<UserProfile> | null 
   );
 }
 
-function extractTargets(profile: UserProfile): DailyTargetsSnapshot {
+export function extractTargets(profile: UserProfile): DailyTargetsSnapshot {
   return {
     calorieTarget: Number(profile.calorieTarget) || 0,
     proteinTarget: Number(profile.proteinTarget) || 0,
@@ -624,6 +624,125 @@ export function getBootStateForActiveUser(): {
   };
 }
 
+export function getLocalStorageMirrorForUser(userId: string): {
+  profile: UserProfile | null;
+  mealsByDate: MealsByDate;
+  presets: SavedMealPreset[];
+  recipes: SavedRecipe[];
+  weightLogs: WeightEntry[];
+  waterLogs: Record<string, number>;
+  hydrationReminders: HydrationReminderSettings;
+} {
+  if (typeof window === 'undefined') {
+    return {
+      profile: null,
+      mealsByDate: {},
+      presets: [],
+      recipes: [],
+      weightLogs: [],
+      waterLogs: {},
+      hydrationReminders: { ...defaultHydrationReminders },
+    };
+  }
+  try {
+    const raw = window.localStorage.getItem(`x_diet_z_data_${userId}`);
+    if (!raw) return {
+      profile: null,
+      mealsByDate: {},
+      presets: [],
+      recipes: [],
+      weightLogs: [],
+      waterLogs: {},
+      hydrationReminders: { ...defaultHydrationReminders },
+    };
+    const parsed = JSON.parse(raw);
+    return {
+      profile: parsed.profile || null,
+      mealsByDate: normalizeMealsByDate(parsed.mealsByDate),
+      presets: Array.isArray(parsed.presets) ? parsed.presets : [],
+      recipes: Array.isArray(parsed.recipes) ? parsed.recipes : [],
+      weightLogs: Array.isArray(parsed.weightLogs) ? parsed.weightLogs : [],
+      waterLogs: parsed.waterLogs && typeof parsed.waterLogs === 'object' ? parsed.waterLogs : {},
+      hydrationReminders: parsed.hydrationReminders
+        ? { ...defaultHydrationReminders, ...parsed.hydrationReminders }
+        : { ...defaultHydrationReminders },
+    };
+  } catch {
+    return {
+      profile: null,
+      mealsByDate: {},
+      presets: [],
+      recipes: [],
+      weightLogs: [],
+      waterLogs: {},
+      hydrationReminders: { ...defaultHydrationReminders },
+    };
+  }
+}
+
+export function saveLocalStorageMirrorForUser(
+  userId: string,
+  data: {
+    profile: UserProfile;
+    mealsByDate: MealsByDate;
+    presets: SavedMealPreset[];
+    recipes: SavedRecipe[];
+    weightLogs: WeightEntry[];
+    waterLogs: Record<string, number>;
+    hydrationReminders: HydrationReminderSettings;
+  }
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    let payloadStr = JSON.stringify(data);
+    if (payloadStr.length > 1.5 * 1024 * 1024) {
+      const slimMeals: MealsByDate = {};
+      for (const [date, list] of Object.entries(data.mealsByDate)) {
+        slimMeals[date] = list.map((m) => {
+          const { thumbnailDataUrl, ...rest } = m;
+          return rest;
+        });
+      }
+      const slimPresets = data.presets.map((p) => {
+        const { thumbnailDataUrl, ...rest } = p;
+        return rest;
+      });
+      payloadStr = JSON.stringify({ ...data, mealsByDate: slimMeals, presets: slimPresets });
+    }
+    window.localStorage.setItem(`x_diet_z_data_${userId}`, payloadStr);
+  } catch {
+    // Ignore QuotaExceededError
+  }
+}
+
+export function recoverLegacyOrGuestDataIfNeeded(targetUserId: string): void {
+  if (typeof window === 'undefined') return;
+  const currentMirror = getLocalStorageMirrorForUser(targetUserId);
+  const hasData =
+    Object.keys(currentMirror.mealsByDate).length > 0 ||
+    currentMirror.presets.length > 0 ||
+    (currentMirror.profile && hasValidUserProfileMetrics(currentMirror.profile));
+
+  if (hasData) return;
+
+  const guestMirror = getLocalStorageMirrorForUser('guest_local');
+  if (Object.keys(guestMirror.mealsByDate).length > 0 || guestMirror.presets.length > 0) {
+    saveLocalStorageMirrorForUser(targetUserId, {
+      ...guestMirror,
+      profile: guestMirror.profile || defaultProfile,
+    });
+    return;
+  }
+
+  const defaultMirror = getLocalStorageMirrorForUser('default');
+  if (Object.keys(defaultMirror.mealsByDate).length > 0 || defaultMirror.presets.length > 0) {
+    saveLocalStorageMirrorForUser(targetUserId, {
+      ...defaultMirror,
+      profile: defaultMirror.profile || defaultProfile,
+    });
+  }
+}
+
 // ---------- Legacy LocalStorage & IDB -> `x_diet_z_db` 1-time migration ----------
 
 function parseScopedMapFromRecord(
@@ -764,24 +883,27 @@ async function migrateLegacyStorageToXDietZDbIfNeeded(meta: XDietZMetaV1): Promi
 // ---------- Async Hydration from IndexedDB (`x_diet_z_db`) ----------
 
 export async function hydrateUserDataset(userId: string): Promise<HydratedUserDataset> {
+  recoverLegacyOrGuestDataIfNeeded(userId);
   const meta = getOrInitMetaSnapshot();
   await migrateLegacyStorageToXDietZDbIfNeeded(meta);
 
+  const mirror = getLocalStorageMirrorForUser(userId);
   const metaRec = meta.users[userId];
   const baseProfile: UserProfile = {
     ...defaultProfile,
     ...(metaRec?.userProfile || {}),
     ...(metaRec?.dailyTargets || {}),
+    ...(mirror.profile || {}),
   };
 
   const [
     idbProfile,
-    mealsByDate,
-    presets,
-    recipes,
-    weightLogs,
-    waterLogs,
-    hydrationReminders,
+    idbMeals,
+    idbPresets,
+    idbRecipes,
+    idbWeights,
+    idbWater,
+    idbReminders,
     lastBackupAt,
   ] = await Promise.all([
     idbGet<UserProfile>(idKey(userId, 'profile')),
@@ -798,24 +920,62 @@ export async function hydrateUserDataset(userId: string): Promise<HydratedUserDa
     ? baseProfile
     : {
         ...defaultProfile,
-        ...(idbProfile || {}),
+        ...(idbProfile || mirror.profile || {}),
       };
 
+  const resolvedMeals =
+    idbMeals && Object.keys(idbMeals).length > 0
+      ? normalizeMealsByDate(idbMeals)
+      : mirror.mealsByDate;
+
+  const resolvedPresets =
+    Array.isArray(idbPresets) && idbPresets.length > 0
+      ? idbPresets
+      : mirror.presets;
+
+  const resolvedRecipes =
+    Array.isArray(idbRecipes) && idbRecipes.length > 0
+      ? idbRecipes
+      : mirror.recipes;
+
+  const resolvedWeights =
+    Array.isArray(idbWeights) && idbWeights.length > 0
+      ? idbWeights
+      : mirror.weightLogs;
+
+  const resolvedWater =
+    idbWater && Object.keys(idbWater).length > 0
+      ? idbWater
+      : mirror.waterLogs;
+
+  const resolvedReminders =
+    idbReminders && typeof idbReminders === 'object'
+      ? { ...defaultHydrationReminders, ...idbReminders }
+      : mirror.hydrationReminders;
+
   const resolvedOnboarding =
-    (metaRec?.onboardingCompleted === true || hasValidUserProfileMetrics(idbProfile)) &&
+    (metaRec?.onboardingCompleted === true || hasValidUserProfileMetrics(idbProfile) || hasValidUserProfileMetrics(mirror.profile)) &&
     hasValidUserProfileMetrics(resolvedProfile);
+
+  saveLocalStorageMirrorForUser(userId, {
+    profile: resolvedProfile,
+    mealsByDate: resolvedMeals,
+    presets: resolvedPresets,
+    recipes: resolvedRecipes,
+    weightLogs: resolvedWeights,
+    waterLogs: resolvedWater,
+    hydrationReminders: resolvedReminders,
+  });
 
   return {
     userId,
     profile: resolvedProfile,
-    mealsByDate: normalizeMealsByDate(mealsByDate),
-    presets: Array.isArray(presets) ? presets : [],
-    recipes: Array.isArray(recipes) ? recipes : [],
-    weightLogs: Array.isArray(weightLogs) ? weightLogs : [],
-    waterLogs: waterLogs && typeof waterLogs === 'object' ? waterLogs : {},
-    hydrationReminders: hydrationReminders
-      ? { ...defaultHydrationReminders, ...hydrationReminders }
-      : { ...defaultHydrationReminders },
+    mealsByDate: resolvedMeals,
+    presets: resolvedPresets,
+    recipes: resolvedRecipes,
+    weightLogs: resolvedWeights,
+    waterLogs: resolvedWater,
+    hydrationReminders: resolvedReminders,
     onboardingCompleted: resolvedOnboarding,
     lastBackupAt: lastBackupAt ?? metaRec?.lastBackupAt ?? null,
   };

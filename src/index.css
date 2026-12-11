@@ -425,3 +425,14 @@ input[type='date']::-webkit-calendar-picker-indicator {
     animation: none;
   }
 }
+
+/* Fix browser/Safari yellow autofill styling */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #080808 inset !important;
+  -webkit-text-fill-color: #CDCBCA !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
