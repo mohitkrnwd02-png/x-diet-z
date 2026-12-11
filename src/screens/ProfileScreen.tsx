@@ -29,6 +29,7 @@ import {
   Users,
   UserPlus,
   Trash2,
+  LogOut,
 } from 'lucide-react';
 
 interface ProfileScreenProps {
@@ -46,6 +47,7 @@ interface ProfileScreenProps {
   onDataRestored: (restoredActiveId: string) => Promise<void> | void;
   onResetAllData: () => Promise<void> | void;
   onOpenApiKeyModal: () => void;
+  onLogout: () => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -63,6 +65,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onDataRestored,
   onResetAllData,
   onOpenApiKeyModal,
+  onLogout,
 }) => {
   const [formData, setFormData] = useState<UserProfile>(profile);
   const [saved, setSaved] = useState(false);
@@ -395,6 +398,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             Save Changes
           </button>
         </form>
+      </SpecularGlassCard>
+
+      {/* Account & Session Card */}
+      <SpecularGlassCard className="rounded-3xl p-6">
+        <div className="space-y-4">
+          <div>
+            <h3 className="font-bold text-[#CDCBCA] text-base flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#D41514]" />
+              <span>Account &amp; Session</span>
+            </h3>
+            <p className="text-xs text-[#8E8D8C] mt-0.5">
+              Signed in as <span className="text-[#CDCBCA] font-medium">{profile.name}</span>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="glass-btn-silver w-full py-3 rounded-xl text-[#E63946] font-semibold text-xs flex items-center justify-center gap-2"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Switch Account / Log Out</span>
+          </button>
+        </div>
       </SpecularGlassCard>
 
       {/* Active User Profile Card (Multi-User Shared Device Support) */}

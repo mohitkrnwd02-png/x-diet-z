@@ -44,12 +44,21 @@ import { EditTargetsModal } from './components/EditTargetsModal';
 import { PastHistoryModal } from './components/PastHistoryModal';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { HydrationPromptBanner } from './components/HydrationPromptBanner';
+import { AuthScreen, getStoredSession, saveStoredSession, clearStoredSession, SessionState } from './components/AuthScreen';
 import { useGlobalDepthCascade } from './utils/depthCascade';
 
 type OverlayId = 'scan' | 'quickAdd' | 'editTargets' | 'history' | 'apiKey';
 
 export default function App() {
   useGlobalDepthCascade();
+
+  const [session, setSession] = useState<SessionState>(() => {
+    const s = getStoredSession();
+    if (s.isAuthenticated && s.activeUserId) {
+      switchActiveUserIdInMeta(s.activeUserId);
+    }
+    return s;
+  });
 
   // Synchronous meta boot state (`x_diet_z_meta_v1`) prevents onboarding flash on reload;
   // IndexedDB (`x_diet_z_db`) hydrates full meal logs, presets, thumbnails & metrics asynchronously.
@@ -778,6 +787,20 @@ export default function App() {
     pushOverlayHistory('scan');
   }, [pushOverlayHistory]);
 
+  const handleLoginSuccess = async (userId: string, username: string) => {
+    setSession({ isAuthenticated: true, activeUserId: userId, username });
+    await handleSwitchProfile(userId);
+  };
+
+  const handleLogout = () => {
+    clearStoredSession();
+    setSession({ isAuthenticated: false, activeUserId: '', username: '' });
+  };
+
+  if (!session.isAuthenticated) {
+    return <AuthScreen onLoginSuccess={handleLoginSuccess} />;
+  }
+
   if (!onboardingComplete) {
     return <OnboardingScreen initialProfile={profile} onComplete={handleCompleteOnboarding} />;
   }
@@ -892,6 +915,7 @@ export default function App() {
             onDataRestored={handleDataRestored}
             onResetAllData={handleResetAllData}
             onOpenApiKeyModal={openApiKeyModal}
+            onLogout={handleLogout}
           />
         )}
         {currentTab === 'recipes' && (
