@@ -1,13 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { FoodAnalysisResult, IngredientItem, MealCategory, MealItem, SavedMealPreset } from '../types';
-import { analyzeFoodImage, isInvalidApiKeyError, isMissingApiKeyError, refineFoodAnalysis } from '../services/api';
-import {
-  API_KEY_CHANGED_EVENT,
-  clearStoredUserGeminiApiKey,
-  getMaskedApiKeySuffix,
-  getStoredUserGeminiApiKey,
-  saveStoredUserGeminiApiKey,
-} from '../utils/apiKey';
+import { analyzeFoodImage, refineFoodAnalysis } from '../services/api';
 import {
   buildIngredientItem,
   scaleIngredientByQuantity,
@@ -15,6 +8,7 @@ import {
   summarizeIngredients,
 } from '../utils/nutrition';
 import { getTodayDateKey } from '../utils/date';
+import { compressThumbnailDataUrl } from '../utils/image';
 import {
   X,
   Camera,
@@ -28,10 +22,6 @@ import {
   Loader2,
   Wand2,
   Bookmark,
-  KeyRound,
-  Eye,
-  EyeOff,
-  ExternalLink,
 } from 'lucide-react';
 
 interface ScanModalProps {
@@ -41,7 +31,6 @@ interface ScanModalProps {
   onSavePreset?: (preset: Omit<SavedMealPreset, 'id' | 'createdAt'>) => void;
   initialTextQuery?: string | null;
   targetDate?: string;
-  onOpenApiKeyModal?: (reason?: string) => void;
 }
 
 export const ScanModal: React.FC<ScanModalProps> = ({
@@ -51,24 +40,19 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   onSavePreset,
   initialTextQuery,
   targetDate,
-  onOpenApiKeyModal,
 }) => {
   const [mode, setMode] = useState<'options' | 'camera' | 'upload' | 'text' | 'result'>('options');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [textPrompt, setTextPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [refining, setRefining] = useState(false);
   const [refinementNote, setRefinementNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [isKeyError, setIsKeyError] = useState(false);
   const [analysisResult, setAnalysisResult] = useState<FoodAnalysisResult | null>(null);
   const [mealCategory, setMealCategory] = useState<MealCategory>('Lunch');
   const [presetSaved, setPresetSaved] = useState(false);
-
-  const [savedApiKey, setSavedApiKey] = useState<string>(() => getStoredUserGeminiApiKey());
-  const [isEditingKey, setIsEditingKey] = useState(false);
-  const [inlineKeyInput, setInlineKeyInput] = useState('');
-  const [showInlineKey, setShowInlineKey] = useState(false);
+  const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -86,56 +70,25 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
-    const syncKey = () => {
-      const latest = getStoredUserGeminiApiKey();
-      setSavedApiKey(latest);
-      if (latest) {
-        setIsKeyError(false);
-      }
-    };
-    syncKey();
-    window.addEventListener(API_KEY_CHANGED_EVENT, syncKey);
-    window.addEventListener('storage', syncKey);
-    return () => {
-      window.removeEventListener(API_KEY_CHANGED_EVENT, syncKey);
-      window.removeEventListener('storage', syncKey);
-    };
-  }, []);
-
-  useEffect(() => {
     if (!isOpen) {
       setMode('options');
       setSelectedImage(null);
+      setThumbnailUrl(null);
       setTextPrompt('');
       setRefinementNote('');
       setAnalysisResult(null);
       setError(null);
-      setIsKeyError(false);
       setPresetSaved(false);
-      setIsEditingKey(false);
-      setInlineKeyInput('');
-      setShowInlineKey(false);
+      setWeightDrafts({});
       stopCamera();
       return;
     }
-
-    const latestKey = getStoredUserGeminiApiKey();
-    setSavedApiKey(latestKey);
-    setIsEditingKey(false);
-    setInlineKeyInput('');
-    setShowInlineKey(false);
-    setIsKeyError(false);
 
     if (initialTextQuery && initialTextQuery.trim()) {
       const trimmed = initialTextQuery.trim();
       setTextPrompt(trimmed);
       setPresetSaved(false);
-      if (latestKey) {
-        runTextAnalysis(trimmed);
-      } else {
-        setMode('text');
-        setError(null);
-      }
+      runTextAnalysis(trimmed);
     }
   }, [isOpen, initialTextQuery]);
 
@@ -162,13 +115,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   };
 
   const startCamera = async () => {
-    if (!getStoredUserGeminiApiKey()) {
-      setError('Save your Gemini API key above before scanning food.');
-      setIsKeyError(true);
-      return;
-    }
     setError(null);
-    setIsKeyError(false);
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error('Camera API unavailable');
@@ -218,6 +165,8 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
       setSelectedImage(dataUrl);
+      setThumbnailUrl(null);
+      void compressThumbnailDataUrl(dataUrl, 220, 0.65).then(setThumbnailUrl);
       stopCamera();
       processImage(dataUrl);
     }
@@ -227,37 +176,25 @@ export const ScanModal: React.FC<ScanModalProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!getStoredUserGeminiApiKey()) {
-      setError('Save your Gemini API key above before analyzing food photos.');
-      setIsKeyError(true);
-      return;
-    }
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result as string;
       setSelectedImage(result);
+      setThumbnailUrl(null);
+      void compressThumbnailDataUrl(result, 220, 0.65).then(setThumbnailUrl);
       processImage(result);
     };
     reader.readAsDataURL(file);
   };
 
   const processImage = async (base64Img: string) => {
-    if (!getStoredUserGeminiApiKey()) {
-      setError('No Gemini API key saved. Save your API key above first.');
-      setIsKeyError(true);
-      setMode('options');
-      return;
-    }
     setLoading(true);
     setError(null);
-    setIsKeyError(false);
     try {
       const result = await analyzeFoodImage(base64Img);
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
-      const keyIssue = isMissingApiKeyError(err) || isInvalidApiKeyError(err);
-      setIsKeyError(keyIssue);
       setError(err?.message || 'Failed to analyze food.');
       setMode('options');
     } finally {
@@ -267,22 +204,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
   const runTextAnalysis = async (query: string) => {
     if (!query.trim()) return;
-    if (!getStoredUserGeminiApiKey()) {
-      setError('No Gemini API key saved. Save your API key above first.');
-      setIsKeyError(true);
-      setMode('text');
-      return;
-    }
     setLoading(true);
     setError(null);
-    setIsKeyError(false);
     try {
       const result = await analyzeFoodImage(undefined, query);
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
-      const keyIssue = isMissingApiKeyError(err) || isInvalidApiKeyError(err);
-      setIsKeyError(keyIssue);
       setError(err?.message || 'Failed to analyze food text.');
       setMode('text');
     } finally {
@@ -292,33 +220,6 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
   const processText = async () => {
     await runTextAnalysis(textPrompt);
-  };
-
-  const handleSaveInlineKey = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = inlineKeyInput.trim();
-    if (!trimmed) {
-      setError('Please paste a valid Gemini API key.');
-      setIsKeyError(true);
-      return;
-    }
-    saveStoredUserGeminiApiKey(trimmed);
-    setSavedApiKey(trimmed);
-    setInlineKeyInput('');
-    setIsEditingKey(false);
-    setShowInlineKey(false);
-    setError(null);
-    setIsKeyError(false);
-  };
-
-  const handleRemoveInlineKey = () => {
-    clearStoredUserGeminiApiKey();
-    setSavedApiKey('');
-    setInlineKeyInput('');
-    setIsEditingKey(false);
-    setShowInlineKey(false);
-    setError(null);
-    setIsKeyError(false);
   };
 
   const updateIngredientList = (nextItems: IngredientItem[]) => {
@@ -332,24 +233,57 @@ export const ScanModal: React.FC<ScanModalProps> = ({
     });
   };
 
-  const handleIngredientWeightChange = (id: string, newWeight: number) => {
-    if (!analysisResult) return;
-    const nextItems = analysisResult.ingredientItems.map((item) =>
-      item.id === id ? scaleIngredientByWeight(item, newWeight) : item
-    );
-    updateIngredientList(nextItems);
-  };
-
   const handleIngredientQuantityChange = (id: string, newQuantity: number) => {
     if (!analysisResult) return;
+    setWeightDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     const nextItems = analysisResult.ingredientItems.map((item) =>
       item.id === id ? scaleIngredientByQuantity(item, newQuantity) : item
     );
     updateIngredientList(nextItems);
   };
 
+  const handleIngredientWeightInputChange = (id: string, rawValue: string) => {
+    if (!analysisResult) return;
+    setWeightDrafts((prev) => ({ ...prev, [id]: rawValue }));
+    const trimmed = rawValue.trim();
+    if (trimmed === '') {
+      const nextItems = analysisResult.ingredientItems.map((item) =>
+        item.id === id ? scaleIngredientByWeight(item, 0) : item
+      );
+      updateIngredientList(nextItems);
+      return;
+    }
+    const parsed = parseFloat(rawValue);
+    if (!Number.isNaN(parsed) && parsed >= 0) {
+      const nextItems = analysisResult.ingredientItems.map((item) =>
+        item.id === id ? scaleIngredientByWeight(item, parsed) : item
+      );
+      updateIngredientList(nextItems);
+    }
+  };
+
+  const handleIngredientWeightInputBlur = (id: string) => {
+    setWeightDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
   const handleRemoveIngredient = (id: string) => {
     if (!analysisResult) return;
+    setWeightDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     const nextItems = analysisResult.ingredientItems.filter((item) => item.id !== id);
     updateIngredientList(nextItems);
   };
@@ -357,36 +291,31 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   const handleRefineMeal = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!analysisResult || !refinementNote.trim() || refining) return;
-    if (!getStoredUserGeminiApiKey()) {
-      setIsKeyError(true);
-      setError('No Gemini API key saved. Add your API key to refine with AI.');
-      onOpenApiKeyModal?.('Add your Gemini API key to refine ingredients with AI.');
-      return;
-    }
 
     setRefining(true);
     setError(null);
-    setIsKeyError(false);
     try {
       const refined = await refineFoodAnalysis(
         analysisResult,
         refinementNote.trim(),
         selectedImage || undefined
       );
+      setWeightDrafts({});
       setAnalysisResult(normalizeResultState(refined));
       setRefinementNote('');
     } catch (err: any) {
-      const keyIssue = isMissingApiKeyError(err) || isInvalidApiKeyError(err);
-      setIsKeyError(keyIssue);
       setError(err?.message || 'Could not refine meal with your note.');
     } finally {
       setRefining(false);
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!analysisResult) return;
     const totals = summarizeIngredients(analysisResult.ingredientItems);
+    const thumb =
+      thumbnailUrl ||
+      (selectedImage ? await compressThumbnailDataUrl(selectedImage, 220, 0.65) : undefined);
     onSaveMeal({
       date: targetDate || getTodayDateKey(),
       category: mealCategory,
@@ -399,14 +328,18 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       ingredients: analysisResult.ingredientItems.map((i) => `${i.name} (${i.weightGrams}g)`),
       ingredientItems: analysisResult.ingredientItems,
       healthTips: analysisResult.healthTips,
-      imageUrl: selectedImage || undefined,
+      thumbnailDataUrl: thumb || undefined,
+      imageUrl: thumb || undefined,
     });
     onClose();
   };
 
-  const handleSavePreset = () => {
+  const handleSavePreset = async () => {
     if (!analysisResult || !onSavePreset || presetSaved) return;
     const totals = summarizeIngredients(analysisResult.ingredientItems);
+    const thumb =
+      thumbnailUrl ||
+      (selectedImage ? await compressThumbnailDataUrl(selectedImage, 220, 0.65) : undefined);
     onSavePreset({
       name: analysisResult.foodName,
       category: mealCategory,
@@ -418,18 +351,21 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       ingredients: analysisResult.ingredientItems.map((i) => `${i.name} (${i.weightGrams}g)`),
       ingredientItems: analysisResult.ingredientItems,
       healthTips: analysisResult.healthTips,
+      thumbnailDataUrl: thumb || undefined,
     });
     setPresetSaved(true);
   };
 
   if (!isOpen) return null;
 
-  const hasSavedKey = savedApiKey.length > 0;
-  const maskedSuffix = getMaskedApiKeySuffix(savedApiKey);
-  const showInlineKeyCard = !loading && (mode === 'options' || mode === 'text');
-
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          stopCamera();
+          onClose();
+        }
+      }}
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-0 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
@@ -486,131 +422,9 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
           {/* Error Banner */}
           {error && !loading && (
-            <div className="mx-5 sm:mx-6 mt-5 p-4 bg-[#D41514]/15 border border-[#D41514]/45 rounded-2xl flex items-center justify-between gap-3 text-[#E63946] text-sm">
-              <div className="flex items-start gap-3 min-w-0">
-                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-                <span className="text-xs sm:text-sm leading-relaxed">{error}</span>
-              </div>
-              {isKeyError && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (mode === 'result') {
-                      onOpenApiKeyModal?.(error);
-                    } else {
-                      setIsEditingKey(true);
-                      setInlineKeyInput(savedApiKey);
-                    }
-                  }}
-                  className="glass-btn-crimson px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0"
-                >
-                  Update Key
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Your Gemini API Key Box (Directly above food photo/text inputs) */}
-          {showInlineKeyCard && (
-            <div className="px-5 sm:px-6 pt-5">
-              <div className="glass-subcard rounded-2xl p-4 space-y-3 border border-[rgba(205,203,202,0.18)]">
-                <div className="relative z-10 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <KeyRound className="w-4 h-4 text-[#D41514] shrink-0" />
-                    <span className="text-xs sm:text-sm font-semibold text-[#CDCBCA] truncate">
-                      Your Gemini API Key
-                    </span>
-                  </div>
-                  <a
-                    href="https://aistudio.google.com/apikey"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold text-[#E63946] hover:text-white transition-colors shrink-0"
-                  >
-                    <span>Get free API key</span>
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                  </a>
-                </div>
-
-                {hasSavedKey && !isEditingKey ? (
-                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-                    <div className="glass-well px-3 py-1.5 rounded-xl flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0" />
-                      <span className="text-xs font-semibold text-[#CDCBCA] tabular-nums">
-                        API Key Saved (••••{maskedSuffix})
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsEditingKey(true);
-                          setInlineKeyInput(savedApiKey);
-                          setShowInlineKey(false);
-                        }}
-                        className="glass-btn-silver px-3 py-1.5 rounded-xl text-xs font-semibold"
-                      >
-                        Change
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleRemoveInlineKey}
-                        className="glass-btn-silver px-3 py-1.5 rounded-xl text-xs font-semibold text-[#E63946]"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <form onSubmit={handleSaveInlineKey} className="relative z-10 space-y-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="glass-well flex-1 min-w-0 rounded-xl flex items-center gap-1 pr-1">
-                        <input
-                          type={showInlineKey ? 'text' : 'password'}
-                          value={inlineKeyInput}
-                          onChange={(e) => setInlineKeyInput(e.target.value)}
-                          placeholder="Paste your Gemini API key (AIzaSy...)"
-                          autoComplete="off"
-                          spellCheck={false}
-                          className="flex-1 min-w-0 bg-transparent px-3 py-2.5 text-xs text-[#CDCBCA] placeholder:text-[#8E8D8C]/65 focus:outline-none font-mono"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowInlineKey((prev) => !prev)}
-                          className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-[#8E8D8C] hover:text-[#CDCBCA] hover:bg-white/[0.06] transition-colors shrink-0"
-                          aria-label={showInlineKey ? 'Hide API key' : 'Show API key'}
-                          title={showInlineKey ? 'Hide API key' : 'Show API key'}
-                        >
-                          {showInlineKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        </button>
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={!inlineKeyInput.trim()}
-                        className="glass-btn-crimson px-3.5 py-2.5 rounded-xl text-xs font-semibold disabled:opacity-40 shrink-0"
-                      >
-                        Save Key
-                      </button>
-                      {hasSavedKey && isEditingKey && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsEditingKey(false);
-                            setInlineKeyInput('');
-                            setShowInlineKey(false);
-                          }}
-                          className="glass-btn-silver px-3 py-2.5 rounded-xl text-xs font-semibold shrink-0"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-[#8E8D8C] leading-snug">
-                      Stored locally in this browser&apos;s localStorage only.
-                    </p>
-                  </form>
-                )}
-              </div>
+            <div className="mx-5 sm:mx-6 mt-5 p-4 bg-[#D41514]/15 border border-[#D41514]/45 rounded-2xl flex items-start gap-3 text-[#E63946] text-sm">
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+              <span className="text-xs sm:text-sm leading-relaxed">{error}</span>
             </div>
           )}
 
@@ -618,48 +432,34 @@ export const ScanModal: React.FC<ScanModalProps> = ({
           {!loading && mode === 'options' && (
             <div className="p-5 sm:p-6 space-y-4">
               <p className="text-[#8E8D8C] text-sm text-center pb-1">
-                {hasSavedKey
-                  ? 'How would you like to log your meal?'
-                  : 'Save your Gemini API key above to unlock AI meal scanning'}
+                How would you like to log your meal?
               </p>
 
               <button
                 type="button"
                 onClick={startCamera}
-                disabled={!hasSavedKey}
-                className={`glass-subcard cascade-card w-full p-4 rounded-2xl flex items-center gap-4 text-left group ${
-                  !hasSavedKey ? 'opacity-50 cursor-not-allowed' : ''
-                }`}
+                className="glass-subcard cascade-card w-full p-4 rounded-2xl flex items-center gap-4 text-left group"
               >
                 <div className="relative z-10 w-12 h-12 rounded-xl glass-btn-crimson cascade-t3 flex items-center justify-center shrink-0">
                   <Camera className="w-6 h-6" />
                 </div>
                 <div className="relative z-10">
                   <h3 className="font-semibold text-[#CDCBCA] text-base">Take a Photo</h3>
-                  <p className="text-xs text-[#8E8D8C]">
-                    {hasSavedKey ? 'Capture your dish live with your camera' : 'Save API key above first'}
-                  </p>
+                  <p className="text-xs text-[#8E8D8C]">Capture your dish live with your camera</p>
                 </div>
               </button>
 
-              <label
-                className={`glass-subcard cascade-card w-full p-4 rounded-2xl flex items-center gap-4 text-left group ${
-                  hasSavedKey ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
-                }`}
-              >
+              <label className="glass-subcard cascade-card w-full p-4 rounded-2xl flex items-center gap-4 text-left group cursor-pointer">
                 <div className="relative z-10 w-12 h-12 rounded-xl glass-btn-silver cascade-t3 flex items-center justify-center text-[#D41514] shrink-0">
                   <Upload className="w-6 h-6" />
                 </div>
                 <div className="relative z-10 flex-1">
                   <h3 className="font-semibold text-[#CDCBCA] text-base">Upload from Gallery</h3>
-                  <p className="text-xs text-[#8E8D8C]">
-                    {hasSavedKey ? 'Choose a food photo from your device' : 'Save API key above first'}
-                  </p>
+                  <p className="text-xs text-[#8E8D8C]">Choose a food photo from your device</p>
                 </div>
                 <input
                   type="file"
                   accept="image/*"
-                  disabled={!hasSavedKey}
                   onChange={handleFileUpload}
                   className="hidden"
                 />
@@ -749,7 +549,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
               </div>
 
               {/* Live Atwater Nutrition Breakdown Grid */}
-              <div className="glass-subcard cascade-card p-4 rounded-2xl space-y-2 cursor-pointer">
+              <div className="glass-subcard cascade-card p-4 rounded-2xl space-y-3">
                 <div className="relative z-10 grid grid-cols-4 gap-2 text-center">
                   <div>
                     <span className="cascade-t2 text-xs text-[#8E8D8C] font-medium">Calories</span>
@@ -777,16 +577,17 @@ export const ScanModal: React.FC<ScanModalProps> = ({
                     </p>
                   </div>
                 </div>
-                <div className="relative z-10 pt-2 border-t border-[rgba(205,203,202,0.12)] flex items-center justify-between text-xs text-[#8E8D8C] tabular-nums">
-                  <span className="cascade-t2">Total Weight: {analysisResult.weightGrams}g</span>
-                  <span className="cascade-t2">Atwater Exact: P×4 + C×4 + F×9</span>
+
+                <div className="relative z-10 pt-2.5 border-t border-[rgba(205,203,202,0.12)] flex items-center justify-between text-xs text-[#8E8D8C]">
+                  <span className="tabular-nums">Total Weight: {analysisResult.weightGrams}g</span>
+                  <span className="tabular-nums">Atwater Exact: P×4 + C×4 + F×9</span>
                 </div>
               </div>
 
-              {/* Pre-Log Portion Editor */}
+              {/* Detected Ingredients List */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-semibold text-[#CDCBCA]">Detected Ingredients & Portions</h4>
+                  <h4 className="text-xs font-semibold text-[#CDCBCA]">Detected Ingredients</h4>
                   <span className="text-xs text-[#8E8D8C]">Edit qty or grams</span>
                 </div>
 
@@ -796,90 +597,91 @@ export const ScanModal: React.FC<ScanModalProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {analysisResult.ingredientItems.map((item) => (
-                      <div key={item.id} className="glass-subcard cascade-card rounded-2xl p-3 space-y-2.5">
-                        <div className="relative z-10 flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <h5 className="text-sm font-semibold text-[#CDCBCA] truncate">{item.name}</h5>
-                            <p className="text-xs text-[#8E8D8C] tabular-nums mt-0.5">
-                              {item.calories} kcal · P {item.protein.toFixed(1)}g · C {item.carbs.toFixed(1)}g · F{' '}
-                              {item.fats.toFixed(1)}g
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveIngredient(item.id)}
-                            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#8E8D8C] hover:text-[#E63946] hover:bg-white/[0.05] transition-colors"
-                            aria-label={`Remove ${item.name}`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                    {analysisResult.ingredientItems.map((item) => {
+                      const step =
+                        item.unit.toLowerCase() === 'g' || item.unit.toLowerCase() === 'ml'
+                          ? 10
+                          : 0.5;
+                      const weightDisplay =
+                        weightDrafts[item.id] !== undefined
+                          ? weightDrafts[item.id]
+                          : String(item.weightGrams);
 
-                        {/* Quantity & Weight Controls */}
-                        <div className="relative z-10 grid grid-cols-2 gap-2.5">
-                          {/* Quantity stepper */}
-                          <div className="glass-well flex items-center justify-between rounded-xl px-2 py-1">
+                      return (
+                        <div key={item.id} className="glass-subcard cascade-card rounded-2xl p-3">
+                          <div className="relative z-10 flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <h5 className="text-sm font-semibold text-[#CDCBCA] truncate">{item.name}</h5>
+                              <p className="text-xs text-[#8E8D8C] tabular-nums mt-0.5">
+                                {item.calories} kcal · P {item.protein.toFixed(1)}g · C {item.carbs.toFixed(1)}g · F{' '}
+                                {item.fats.toFixed(1)}g
+                              </p>
+                            </div>
                             <button
                               type="button"
-                              onClick={() =>
-                                handleIngredientQuantityChange(
-                                  item.id,
-                                  Math.max(
-                                    0,
-                                    Number((item.quantity - (item.unit === 'g' || item.unit === 'ml' ? 10 : 0.5)).toFixed(1))
+                              onClick={() => handleRemoveIngredient(item.id)}
+                              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#8E8D8C] hover:text-[#E63946] hover:bg-white/[0.05] transition-colors"
+                              aria-label={`Remove ${item.name}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="relative z-10 grid grid-cols-2 gap-2.5 mt-2.5">
+                            <div className="bg-[#080808]/70 border border-[#CDCBCA]/15 rounded-xl px-2.5 sm:px-3 py-2 flex items-center justify-between">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleIngredientQuantityChange(
+                                    item.id,
+                                    Math.max(0, Number((item.quantity - step).toFixed(1)))
                                   )
-                                )
-                              }
-                              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-[#8E8D8C] hover:text-[#CDCBCA] hover:bg-white/[0.05]"
-                              aria-label="Decrease quantity"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <div className="flex items-center gap-1 min-w-0">
-                              <input
-                                type="number"
-                                step="0.5"
-                                min={0}
-                                value={item.quantity}
-                                onChange={(e) => handleIngredientQuantityChange(item.id, Number(e.target.value))}
-                                className="w-12 bg-transparent text-center text-xs font-semibold text-[#CDCBCA] tabular-nums focus:outline-none"
-                              />
-                              <span className="text-[11px] text-[#8E8D8C] truncate max-w-[52px]">{item.unit}</span>
+                                }
+                                className="min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg text-[#8E8D8C] hover:text-[#CDCBCA] hover:bg-white/[0.05] shrink-0"
+                                aria-label={`Decrease ${item.name} quantity`}
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <div className="flex items-center justify-center gap-1 min-w-0 px-1 text-xs">
+                                <span className="font-semibold text-[#CDCBCA] tabular-nums">{item.quantity}</span>
+                                <span className="text-[#8E8D8C] truncate">{item.unit}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleIngredientQuantityChange(
+                                    item.id,
+                                    Number((item.quantity + step).toFixed(1))
+                                  )
+                                }
+                                className="min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg text-[#8E8D8C] hover:text-[#CDCBCA] hover:bg-white/[0.05] shrink-0"
+                                aria-label={`Increase ${item.name} quantity`}
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleIngredientQuantityChange(
-                                  item.id,
-                                  Number((item.quantity + (item.unit === 'g' || item.unit === 'ml' ? 10 : 0.5)).toFixed(1))
-                                )
-                              }
-                              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-[#8E8D8C] hover:text-[#CDCBCA] hover:bg-white/[0.05]"
-                              aria-label="Increase quantity"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
 
-                          {/* Direct Grams Input */}
-                          <div className="glass-well flex items-center justify-between rounded-xl px-3 py-1">
-                            <span className="text-xs text-[#8E8D8C]">Weight</span>
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="number"
-                                step="1"
-                                min={0}
-                                value={item.weightGrams}
-                                onChange={(e) => handleIngredientWeightChange(item.id, Number(e.target.value))}
-                                className="w-14 bg-transparent text-right text-xs font-semibold text-[#E63946] tabular-nums focus:outline-none"
-                              />
-                              <span className="text-xs text-[#8E8D8C]">g</span>
+                            <div className="bg-[#080808]/70 border border-[#CDCBCA]/15 focus-within:border-[#D41514] rounded-xl px-3 py-2 flex items-center justify-between transition-colors">
+                              <span className="text-xs font-medium text-[#8E8D8C] shrink-0">Weight</span>
+                              <div className="flex items-center justify-end gap-1 min-w-0">
+                                <input
+                                  type="number"
+                                  inputMode="decimal"
+                                  min={1}
+                                  step="1"
+                                  value={weightDisplay}
+                                  onChange={(e) => handleIngredientWeightInputChange(item.id, e.target.value)}
+                                  onBlur={() => handleIngredientWeightInputBlur(item.id)}
+                                  aria-label={`${item.name} weight in grams`}
+                                  className="text-[#D41514] font-bold text-right w-16 bg-transparent focus:outline-none tabular-nums text-sm"
+                                />
+                                <span className="text-xs font-semibold text-[#8E8D8C] shrink-0">g</span>
+                              </div>
                             </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -959,10 +761,10 @@ export const ScanModal: React.FC<ScanModalProps> = ({
             <button
               type="button"
               onClick={processText}
-              disabled={!hasSavedKey || !textPrompt.trim()}
+              disabled={!textPrompt.trim()}
               className="glass-btn-crimson flex-1 py-3 px-4 rounded-xl text-sm font-semibold disabled:opacity-50"
             >
-              {hasSavedKey ? 'Analyze Food' : 'Save API Key Above First'}
+              Analyze Food
             </button>
           </div>
         )}
@@ -997,7 +799,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
                 className="glass-btn-crimson flex-1 py-3 px-4 rounded-xl text-sm font-semibold disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 <Check className="w-5 h-5" />
-                <span>Log to Meal Diary</span>
+                <span>Log to {mealCategory}</span>
               </button>
             </div>
           </div>

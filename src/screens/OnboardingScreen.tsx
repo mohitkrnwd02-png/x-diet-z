@@ -2,45 +2,107 @@ import React, { useState } from 'react';
 import { UserProfile } from '../types';
 import { calculateScientificTargets } from '../utils/nutrition';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
-import { Sparkles, ArrowRight, ArrowLeft, Check, Flame, Target, Activity, Heart } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
+import { OnboardingHeroBanner } from '../components/OnboardingHeroBanner';
+import { ArrowRight, ArrowLeft, Check, Target, Activity, Heart, AlertCircle } from 'lucide-react';
 
 interface OnboardingScreenProps {
   initialProfile: UserProfile;
   onComplete: (profile: UserProfile) => void;
 }
 
+type GenderSelection = '' | UserProfile['gender'];
+
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfile, onComplete }) => {
   const [step, setStep] = useState(1);
-  const [profile, setProfile] = useState<UserProfile>(initialProfile);
+  const [profile, setProfile] = useState<UserProfile>(() => ({
+    ...initialProfile,
+  }));
+
+  const [nameInput, setNameInput] = useState('');
+  const [ageInput, setAgeInput] = useState('');
+  const [genderInput, setGenderInput] = useState<GenderSelection>('');
+  const [heightInput, setHeightInput] = useState('');
+  const [weightInput, setWeightInput] = useState('');
+  const [targetWeightInput, setTargetWeightInput] = useState('');
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   const totalSteps = 5;
 
+  const isStep5Valid =
+    nameInput.trim().length > 0 &&
+    genderInput !== '' &&
+    ageInput.trim() !== '' &&
+    Number.isFinite(Number(ageInput)) &&
+    Number(ageInput) > 0 &&
+    heightInput.trim() !== '' &&
+    Number.isFinite(Number(heightInput)) &&
+    Number(heightInput) > 0 &&
+    weightInput.trim() !== '' &&
+    Number.isFinite(Number(weightInput)) &&
+    Number(weightInput) > 0 &&
+    targetWeightInput.trim() !== '' &&
+    Number.isFinite(Number(targetWeightInput)) &&
+    Number(targetWeightInput) > 0;
+
   const handleNext = () => {
     if (step < totalSteps) {
+      setValidationError(null);
       setStep(step + 1);
-    } else {
-      const calculated = calculateScientificTargets({
-        age: profile.age,
-        gender: profile.gender,
-        heightCm: profile.height,
-        weightKg: profile.weight,
-        activityLevel: profile.activityLevel,
-        goal: profile.goal,
-      });
-
-      const finalProfile: UserProfile = {
-        ...profile,
-        calorieTarget: calculated.calorieTarget,
-        proteinTarget: calculated.proteinTarget,
-        carbTarget: calculated.carbTarget,
-        fatTarget: calculated.fatTarget,
-      };
-
-      onComplete(finalProfile);
+      return;
     }
+
+    const trimmedName = nameInput.trim();
+    const parsedAge = Number(ageInput);
+    const parsedHeight = Number(heightInput);
+    const parsedWeight = Number(weightInput);
+    const parsedTargetWeight = Number(targetWeightInput);
+
+    const invalidFields: string[] = [];
+    if (!trimmedName) invalidFields.push('Name');
+    if (!ageInput.trim() || !Number.isFinite(parsedAge) || parsedAge <= 0) invalidFields.push('Age');
+    if (!genderInput) invalidFields.push('Gender');
+    if (!heightInput.trim() || !Number.isFinite(parsedHeight) || parsedHeight <= 0) invalidFields.push('Height');
+    if (!weightInput.trim() || !Number.isFinite(parsedWeight) || parsedWeight <= 0) invalidFields.push('Weight');
+    if (!targetWeightInput.trim() || !Number.isFinite(parsedTargetWeight) || parsedTargetWeight <= 0) {
+      invalidFields.push('Target Weight');
+    }
+
+    if (invalidFields.length > 0) {
+      setValidationError(`Please enter valid positive values for: ${invalidFields.join(', ')}.`);
+      return;
+    }
+
+    setValidationError(null);
+
+    const calculated = calculateScientificTargets({
+      age: parsedAge,
+      gender: genderInput as UserProfile['gender'],
+      heightCm: parsedHeight,
+      weightKg: parsedWeight,
+      activityLevel: profile.activityLevel,
+      goal: profile.goal,
+    });
+
+    const finalProfile: UserProfile = {
+      ...profile,
+      name: trimmedName,
+      age: parsedAge,
+      gender: genderInput as UserProfile['gender'],
+      height: parsedHeight,
+      weight: parsedWeight,
+      targetWeight: parsedTargetWeight,
+      calorieTarget: calculated.calorieTarget,
+      proteinTarget: calculated.proteinTarget,
+      carbTarget: calculated.carbTarget,
+      fatTarget: calculated.fatTarget,
+    };
+
+    onComplete(finalProfile);
   };
 
   const handlePrev = () => {
+    setValidationError(null);
     if (step > 1) setStep(step - 1);
   };
 
@@ -68,6 +130,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
           <div className="flex items-center justify-between">
             {step > 1 ? (
               <button
+                type="button"
                 onClick={handlePrev}
                 className="glass-btn-silver min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full"
                 aria-label="Previous step"
@@ -77,18 +140,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
             ) : (
               <div className="w-[38px]" />
             )}
-            <div className="flex flex-col items-center text-center">
-              <div className="flex items-center gap-1.5 font-extrabold text-base tracking-tight leading-none">
-                <Sparkles className="w-4 h-4 text-[#D41514]" />
-                <span>
-                  <span className="text-[#CDCBCA]">Diet</span>{' '}
-                  <span className="text-[#D41514]">Paglu</span>
-                </span>
-              </div>
-              <span className="text-[10.5px] font-medium text-[#8E8D8C] mt-0.5 leading-none">
-                Track Every Bite
-              </span>
-            </div>
+            <BrandLogo size="md" align="center" />
             <span className="text-xs text-[#8E8D8C] font-medium tabular-nums">
               {step} of {totalSteps}
             </span>
@@ -107,15 +159,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
       {/* Step Content */}
       <div className="z-10 flex-1 flex flex-col justify-center pb-10">
         {step === 1 && (
-          <div className="space-y-6 text-center">
-            <div className="glass-card w-20 h-20 rounded-3xl mx-auto flex items-center justify-center text-[#D41514] mb-2 shadow-[0_0_28px_rgba(212,21,20,0.3)]">
-              <Flame className="w-10 h-10 relative z-[3]" />
-            </div>
+          <div className="space-y-5 text-center">
+            <OnboardingHeroBanner step={1} />
             <h1 className="text-3xl font-bold tracking-tight text-[#CDCBCA] text-balance">
               Track Every Bite With Precision
             </h1>
             <p className="text-[#8E8D8C] text-sm max-w-xs mx-auto leading-relaxed">
-              Snap a photo of your meal. Diet Paglu breaks down composite Indian and international dishes using clinical IFCT and USDA nutrition data.
+              Snap a photo of your meal. x Diet z breaks down composite Indian and international dishes using clinical IFCT and USDA nutrition data.
             </p>
             <div className="pt-4 grid grid-cols-3 gap-3 text-left">
               <SpecularGlassCard variant="subcard" className="p-3 rounded-2xl">
@@ -138,10 +188,11 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
         )}
 
         {step === 2 && (
-          <div className="space-y-6">
+          <div className="space-y-4">
+            <OnboardingHeroBanner step={2} goal={profile.goal} />
             <div>
               <h2 className="text-2xl font-bold text-[#CDCBCA] mb-2">What is your main goal?</h2>
-              <p className="text-[#8E8D8C] text-sm">We'll customize your daily calorie and nutrition targets.</p>
+              <p className="text-[#8E8D8C] text-sm">We&apos;ll customize your daily calorie and nutrition targets.</p>
             </div>
             <div className="space-y-3">
               {[
@@ -184,7 +235,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
         )}
 
         {step === 3 && (
-          <div className="space-y-6">
+          <div className="space-y-4">
+            <OnboardingHeroBanner step={3} />
             <div>
               <h2 className="text-2xl font-bold text-[#CDCBCA] mb-2">Dietary Preference</h2>
               <p className="text-[#8E8D8C] text-sm">Select any specific diet you follow for better AI recommendations.</p>
@@ -217,7 +269,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
         )}
 
         {step === 4 && (
-          <div className="space-y-6">
+          <div className="space-y-4">
+            <OnboardingHeroBanner step={4} activityLevel={profile.activityLevel} />
             <div>
               <h2 className="text-2xl font-bold text-[#CDCBCA] mb-2">Activity Level</h2>
               <p className="text-[#8E8D8C] text-sm">How active are you on a normal week?</p>
@@ -276,9 +329,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
                   <label className="text-xs font-semibold text-[#8E8D8C] mb-1 block">Your Name</label>
                   <input
                     type="text"
-                    value={profile.name}
-                    onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-                    className="glass-well w-full rounded-xl px-4 py-3 text-sm"
+                    value={nameInput}
+                    placeholder="Enter name"
+                    onChange={(e) => {
+                      setNameInput(e.target.value);
+                      if (validationError) setValidationError(null);
+                    }}
+                    className="glass-well w-full rounded-xl px-4 py-3 text-sm text-[#CDCBCA] placeholder:text-[#8E8D8C]/40"
                   />
                 </div>
 
@@ -287,21 +344,41 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
                     <label className="text-xs font-semibold text-[#8E8D8C] mb-1 block">Age (years)</label>
                     <input
                       type="number"
-                      value={profile.age}
-                      onChange={(e) => setProfile({ ...profile, age: Number(e.target.value) })}
-                      className="glass-well w-full rounded-xl px-4 py-3 text-sm tabular-nums"
+                      inputMode="numeric"
+                      min="1"
+                      value={ageInput}
+                      placeholder="Years"
+                      onChange={(e) => {
+                        setAgeInput(e.target.value);
+                        if (validationError) setValidationError(null);
+                      }}
+                      className="glass-well w-full rounded-xl px-4 py-3 text-sm text-[#CDCBCA] placeholder:text-[#8E8D8C]/40 tabular-nums"
                     />
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-[#8E8D8C] mb-1 block">Gender</label>
                     <select
-                      value={profile.gender}
-                      onChange={(e) => setProfile({ ...profile, gender: e.target.value as UserProfile['gender'] })}
-                      className="glass-well w-full rounded-xl px-4 py-3 text-sm"
+                      value={genderInput}
+                      onChange={(e) => {
+                        setGenderInput(e.target.value as GenderSelection);
+                        if (validationError) setValidationError(null);
+                      }}
+                      className={`glass-well w-full rounded-xl px-4 py-3 text-sm ${
+                        genderInput === '' ? 'text-[#8E8D8C]/60' : 'text-[#CDCBCA]'
+                      }`}
                     >
-                      <option value="male">Male</option>
-                      <option value="female">Female</option>
-                      <option value="other">Other</option>
+                      <option value="" disabled className="bg-[#080808] text-[#8E8D8C]">
+                        Select
+                      </option>
+                      <option value="male" className="bg-[#080808] text-[#CDCBCA]">
+                        Male
+                      </option>
+                      <option value="female" className="bg-[#080808] text-[#CDCBCA]">
+                        Female
+                      </option>
+                      <option value="other" className="bg-[#080808] text-[#CDCBCA]">
+                        Other
+                      </option>
                     </select>
                   </div>
                 </div>
@@ -311,34 +388,67 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
                     <label className="text-xs font-semibold text-[#8E8D8C] mb-1 block">Height (cm)</label>
                     <input
                       type="number"
-                      value={profile.height}
-                      onChange={(e) => setProfile({ ...profile, height: Number(e.target.value) })}
-                      className="glass-well w-full rounded-xl px-3 py-3 text-sm tabular-nums"
+                      inputMode="decimal"
+                      min="1"
+                      step="0.5"
+                      value={heightInput}
+                      placeholder="cm"
+                      onChange={(e) => {
+                        setHeightInput(e.target.value);
+                        if (validationError) setValidationError(null);
+                      }}
+                      className="glass-well w-full rounded-xl px-3 py-3 text-sm text-[#CDCBCA] placeholder:text-[#8E8D8C]/40 tabular-nums"
                     />
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-[#8E8D8C] mb-1 block">Weight (kg)</label>
                     <input
                       type="number"
+                      inputMode="decimal"
+                      min="1"
                       step="0.5"
-                      value={profile.weight}
-                      onChange={(e) => setProfile({ ...profile, weight: Number(e.target.value) })}
-                      className="glass-well w-full rounded-xl px-3 py-3 text-sm tabular-nums"
+                      value={weightInput}
+                      placeholder="kg"
+                      onChange={(e) => {
+                        setWeightInput(e.target.value);
+                        if (validationError) setValidationError(null);
+                      }}
+                      className="glass-well w-full rounded-xl px-3 py-3 text-sm text-[#CDCBCA] placeholder:text-[#8E8D8C]/40 tabular-nums"
                     />
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-[#8E8D8C] mb-1 block">Target (kg)</label>
                     <input
                       type="number"
+                      inputMode="decimal"
+                      min="1"
                       step="0.5"
-                      value={profile.targetWeight}
-                      onChange={(e) => setProfile({ ...profile, targetWeight: Number(e.target.value) })}
-                      className="glass-well w-full rounded-xl px-3 py-3 text-sm tabular-nums"
+                      value={targetWeightInput}
+                      placeholder="kg"
+                      onChange={(e) => {
+                        setTargetWeightInput(e.target.value);
+                        if (validationError) setValidationError(null);
+                      }}
+                      className="glass-well w-full rounded-xl px-3 py-3 text-sm text-[#CDCBCA] placeholder:text-[#8E8D8C]/40 tabular-nums"
                     />
                   </div>
                 </div>
               </div>
             </SpecularGlassCard>
+
+            {validationError ? (
+              <div
+                role="alert"
+                className="p-3.5 bg-[#D41514]/15 border border-[#D41514]/50 rounded-2xl flex items-start gap-2.5 text-[#E63946] text-xs"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="leading-relaxed font-medium">{validationError}</span>
+              </div>
+            ) : !isStep5Valid ? (
+              <p className="text-xs text-[#8E8D8C] text-center">
+                Enter your name, gender, and body metrics to calculate your daily targets.
+              </p>
+            ) : null}
           </div>
         )}
       </div>
@@ -346,8 +456,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
       {/* Footer Button */}
       <div className="z-10 pt-2">
         <button
+          type="button"
           onClick={handleNext}
-          className="glass-btn-crimson w-full py-4 font-semibold rounded-2xl flex items-center justify-center gap-2"
+          disabled={step === totalSteps && !isStep5Valid}
+          className="glass-btn-crimson w-full py-4 font-semibold rounded-2xl flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
         >
           <span>{step === totalSteps ? 'Start Tracking' : 'Continue'}</span>
           <ArrowRight className="w-5 h-5" />
@@ -356,3 +468,5 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
     </div>
   );
 };
+
+

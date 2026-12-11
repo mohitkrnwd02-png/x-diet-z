@@ -10,7 +10,7 @@ import {
   parseAndValidateBackup,
 } from '../utils/storage';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
-import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
+import { BrandLogo } from '../components/BrandLogo';
 import {
   RotateCcw,
   Check,
@@ -22,7 +22,6 @@ import {
   Users,
   UserPlus,
   Trash2,
-  KeyRound,
 } from 'lucide-react';
 
 interface ProfileScreenProps {
@@ -36,7 +35,6 @@ interface ProfileScreenProps {
   onResetOnboarding: () => void;
   onOpenEditTargets: () => void;
   onDataRestored: () => void;
-  onOpenApiKeyModal: (reason?: string) => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -50,7 +48,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onResetOnboarding,
   onOpenEditTargets,
   onDataRestored,
-  onOpenApiKeyModal,
 }) => {
   const [formData, setFormData] = useState<UserProfile>(profile);
   const [saved, setSaved] = useState(false);
@@ -203,19 +200,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-baseline gap-1.5 text-xs leading-tight">
-              <span className="font-extrabold tracking-tight">
-                <span className="text-[#CDCBCA]">Diet</span>{' '}
-                <span className="text-[#D41514]">Paglu</span>
+            <div className="flex items-center gap-2 leading-tight">
+              <BrandLogo size="sm" showTagline={false} />
+              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#CDCBCA]/55 truncate">
+                · PRECISION MACRO HUD
               </span>
-              <span className="text-[11px] text-[#8E8D8C]">· Track Every Bite</span>
             </div>
             <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5 truncate">
               Your Profile &amp; Goals
             </h1>
           </div>
           <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-            <ApiKeyStatusPill onClick={() => onOpenApiKeyModal()} />
             <button
               type="button"
               onClick={onOpenEditTargets}
@@ -585,18 +580,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </div>
       </SpecularGlassCard>
 
-      {/* Restart Onboarding & API Key Settings */}
+      {/* App Settings */}
       <SpecularGlassCard className="rounded-3xl p-6">
         <div className="space-y-3">
           <h3 className="font-bold text-[#CDCBCA] text-base">App Settings</h3>
-          <button
-            type="button"
-            onClick={() => onOpenApiKeyModal()}
-            className="glass-btn-silver w-full py-3 rounded-xl text-[#CDCBCA] font-semibold text-xs flex items-center justify-center gap-2"
-          >
-            <KeyRound className="w-4 h-4 text-[#D41514]" />
-            <span>Manage Gemini API Key</span>
-          </button>
           <button
             type="button"
             onClick={onResetOnboarding}
@@ -608,9 +595,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </div>
       </SpecularGlassCard>
 
-      <div className="text-center text-[#8E8D8C] text-xs pt-4">
-        <span className="font-semibold text-[#CDCBCA]">Diet</span>{' '}
-        <span className="font-semibold text-[#D41514]">Paglu</span> · Track Every Bite · Clinical Nutrition & Macro Tracker
+      <div className="pt-4 flex justify-center">
+        <BrandLogo
+          size="sm"
+          align="center"
+          tagline="PRECISION MACRO HUD · CLINICAL NUTRITION & MACRO TRACKER"
+        />
       </div>
     </div>
   );

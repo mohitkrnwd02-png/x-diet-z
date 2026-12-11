@@ -6,8 +6,7 @@ import {
   SavedMealPreset,
   SavedRecipe,
 } from '../types';
-import { analyzeFoodImage, isInvalidApiKeyError, isMissingApiKeyError } from '../services/api';
-import { hasSavedUserGeminiApiKey } from '../utils/apiKey';
+import { analyzeFoodImage } from '../services/api';
 import {
   buildIngredientItem,
   calculateAtwaterCalories,
@@ -18,7 +17,7 @@ import {
 } from '../utils/nutrition';
 import { getTodayDateKey } from '../utils/date';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
-import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
+import { BrandLogo } from '../components/BrandLogo';
 import {
   ArrowLeft,
   Bookmark,
@@ -45,7 +44,6 @@ interface RecipeBuilderScreenProps {
   onLogMeal: (meal: Omit<MealItem, 'id' | 'timestamp'>) => void;
   onSavePreset: (preset: Omit<SavedMealPreset, 'id' | 'createdAt'>) => void;
   onBack: () => void;
-  onOpenApiKeyModal?: (reason?: string) => void;
 }
 
 type SourceTab = 'presets' | 'scanned' | 'custom';
@@ -64,7 +62,6 @@ export const RecipeBuilderScreen: React.FC<RecipeBuilderScreenProps> = ({
   onLogMeal,
   onSavePreset,
   onBack,
-  onOpenApiKeyModal,
 }) => {
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [recipeName, setRecipeName] = useState('');
@@ -80,7 +77,6 @@ export const RecipeBuilderScreen: React.FC<RecipeBuilderScreenProps> = ({
   const [aiQuery, setAiQuery] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
-  const [isKeyError, setIsKeyError] = useState(false);
 
   const [manualName, setManualName] = useState('');
   const [manualWeight, setManualWeight] = useState<string>('100');
@@ -229,17 +225,8 @@ export const RecipeBuilderScreen: React.FC<RecipeBuilderScreenProps> = ({
     const trimmed = aiQuery.trim();
     if (!trimmed || aiLoading) return;
 
-    if (!hasSavedUserGeminiApiKey()) {
-      const msg = 'No Gemini API key saved. Add your Gemini API key to parse ingredients with AI.';
-      setIsKeyError(true);
-      setAiError(msg);
-      onOpenApiKeyModal?.(msg);
-      return;
-    }
-
     setAiLoading(true);
     setAiError(null);
-    setIsKeyError(false);
     try {
       const result = await analyzeFoodImage(undefined, trimmed);
       const parsed: RecipeIngredientItem[] = (result.ingredientItems || []).map((sub) => ({
@@ -279,13 +266,8 @@ export const RecipeBuilderScreen: React.FC<RecipeBuilderScreenProps> = ({
       }
       setAiQuery('');
     } catch (err: unknown) {
-      const keyIssue = isMissingApiKeyError(err) || isInvalidApiKeyError(err);
-      setIsKeyError(keyIssue);
       const msg = err instanceof Error ? err.message : 'Failed to parse ingredients with AI.';
       setAiError(msg);
-      if (isMissingApiKeyError(err)) {
-        onOpenApiKeyModal?.(msg);
-      }
     } finally {
       setAiLoading(false);
     }
@@ -492,12 +474,11 @@ export const RecipeBuilderScreen: React.FC<RecipeBuilderScreenProps> = ({
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <div className="flex items-baseline gap-1.5 text-xs leading-tight">
-                <span className="font-extrabold tracking-tight">
-                  <span className="text-[#CDCBCA]">Diet</span>{' '}
-                  <span className="text-[#D41514]">Paglu</span>
+              <div className="flex items-center gap-2 leading-tight">
+                <BrandLogo size="sm" showTagline={false} />
+                <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#CDCBCA]/55 truncate">
+                  · PRECISION MACRO HUD
                 </span>
-                <span className="text-[11px] text-[#8E8D8C] truncate">· Track Every Bite</span>
               </div>
               <h1 className="text-base sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5 truncate">
                 Multi-Ingredient Recipe Builder
@@ -506,7 +487,6 @@ export const RecipeBuilderScreen: React.FC<RecipeBuilderScreenProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {onOpenApiKeyModal && <ApiKeyStatusPill onClick={() => onOpenApiKeyModal()} />}
             {(ingredients.length > 0 || recipeName.trim() || editingRecipeId) && (
               <button
                 type="button"
@@ -1082,20 +1062,9 @@ export const RecipeBuilderScreen: React.FC<RecipeBuilderScreenProps> = ({
                   </form>
 
                   {aiError && (
-                    <div className="p-3 bg-[#D41514]/15 border border-[#D41514]/45 rounded-xl flex items-center justify-between gap-2 text-[#E63946] text-xs">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <AlertCircle className="w-4 h-4 shrink-0" />
-                        <span>{aiError}</span>
-                      </div>
-                      {isKeyError && onOpenApiKeyModal && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenApiKeyModal(aiError)}
-                          className="glass-btn-crimson px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0"
-                        >
-                          Update Key
-                        </button>
-                      )}
+                    <div className="p-3 bg-[#D41514]/15 border border-[#D41514]/45 rounded-xl flex items-center gap-2 text-[#E63946] text-xs">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{aiError}</span>
                     </div>
                   )}
 

@@ -3,21 +3,20 @@ import { UserProfile, MealItem } from '../types';
 import { summarizeMeals } from '../utils/nutrition';
 import { formatLocalDateKey } from '../utils/date';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
-import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
 import { MealPhotoGallery } from '../components/MealPhotoGallery';
+import { BrandLogo } from '../components/BrandLogo';
+import { FoodVisualBadge } from '../components/FoodVisualBadge';
 import { BarChart2, Award, Flame, LayoutGrid, List } from 'lucide-react';
 
 interface AnalyticsScreenProps {
   profile: UserProfile;
   meals: MealItem[];
-  onOpenApiKeyModal?: (reason?: string) => void;
   onSelectDate?: (dateKey: string) => void;
 }
 
 export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
   profile,
   meals,
-  onOpenApiKeyModal,
   onSelectDate,
 }) => {
   const [historyView, setHistoryView] = useState<'list' | 'gallery'>('gallery');
@@ -45,18 +44,16 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
       <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-baseline gap-1.5 text-xs leading-tight">
-              <span className="font-extrabold tracking-tight">
-                <span className="text-[#CDCBCA]">Diet</span>{' '}
-                <span className="text-[#D41514]">Paglu</span>
+            <div className="flex items-center gap-2 leading-tight">
+              <BrandLogo size="sm" showTagline={false} />
+              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#CDCBCA]/55 truncate">
+                · PRECISION MACRO HUD
               </span>
-              <span className="text-[11px] text-[#8E8D8C]">· Track Every Bite</span>
             </div>
             <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5 truncate">
               Analytics &amp; History
             </h1>
           </div>
-          {onOpenApiKeyModal && <ApiKeyStatusPill onClick={() => onOpenApiKeyModal()} />}
         </div>
       </SpecularGlassCard>
 
@@ -192,14 +189,22 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
             No logged meals yet. Start scanning your food with AI!
           </SpecularGlassCard>
         ) : (
-          meals.slice(0, 15).map((meal) => (
+          meals.slice(0, 15).map((meal) => {
+            const mealPhoto = meal.thumbnailDataUrl || meal.imageUrl;
+            return (
             <SpecularGlassCard key={meal.id} variant="subcard" className="rounded-2xl p-4">
               <div className="flex items-center justify-between gap-3">
-                {meal.imageUrl && (
+                {mealPhoto ? (
                   <img
-                    src={meal.imageUrl}
+                    src={mealPhoto}
                     alt={meal.foodName}
-                    className="w-12 h-12 rounded-xl object-cover shrink-0 border border-[rgba(205,203,202,0.2)]"
+                    className="w-14 h-14 rounded-xl object-cover shrink-0 border border-[#CDCBCA]/25"
+                  />
+                ) : (
+                  <FoodVisualBadge
+                    category={meal.category}
+                    foodName={meal.foodName}
+                    size={56}
                   />
                 )}
                 <div className="flex-1 min-w-0">
@@ -218,7 +223,8 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
                 </div>
               </div>
             </SpecularGlassCard>
-          ))
+            );
+          })
         )}
       </div>
     </div>

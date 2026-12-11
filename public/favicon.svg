@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="hudGlow" cx="50%" cy="62%" r="45%">
+      <stop offset="0%" stop-color="#D41514" stop-opacity="0.28" />
+      <stop offset="65%" stop-color="#D41514" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#080808" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="silverSheen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="50%" stop-color="#CDCBCA" stop-opacity="1" />
+      <stop offset="100%" stop-color="#8E8D8C" stop-opacity="0.9" />
+    </linearGradient>
+    <filter id="crimsonGlow" x="-30%" y="-60%" width="160%" height="220%">
+      <feGaussianBlur stdDeviation="8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Obsidian Black Full-Bleed Canvas -->
+  <rect width="512" height="512" rx="112" fill="#080808" />
+  <rect width="512" height="512" rx="112" fill="url(#hudGlow)" />
+
+  <!-- Subtle Outer Silver Bezel -->
+  <rect
+    x="28"
+    y="28"
+    width="456"
+    height="456"
+    rx="88"
+    fill="none"
+    stroke="#CDCBCA"
+    stroke-opacity="0.18"
+    stroke-width="3"
+  />
+
+  <!-- HUD Corner Reticle Brackets (Inside Maskable Safe Zone) -->
+  <g stroke="#CDCBCA" stroke-opacity="0.45" stroke-width="5" stroke-linecap="round" fill="none">
+    <path d="M92 132 V96 H128" />
+    <path d="M420 132 V96 H384" />
+    <path d="M92 380 V416 H128" />
+    <path d="M420 380 V416 H384" />
+  </g>
+
+  <!-- Flanking x | Diet | z Stealth HUD Emblem -->
+  <!-- Left 'x' -->
+  <g stroke="#CDCBCA" stroke-opacity="0.78" stroke-width="10" stroke-linecap="round">
+    <line x1="112" y1="226" x2="146" y2="262" />
+    <line x1="146" y1="226" x2="112" y2="262" />
+  </g>
+
+  <!-- Left 1px-style Chrome Silver Hairline -->
+  <line x1="176" y1="208" x2="176" y2="280" stroke="#CDCBCA" stroke-opacity="0.28" stroke-width="4" stroke-linecap="round" />
+
+  <!-- Center Geometric Bold 'D' Monogram -->
+  <path
+    d="M214 196 H254 C287 196 308 216 308 244 C308 272 287 292 254 292 H214 Z M234 216 V272 H253 C275 272 287 261 287 244 C287 227 275 216 253 216 Z"
+    fill="url(#silverSheen)"
+  />
+
+  <!-- Right 1px-style Chrome Silver Hairline -->
+  <line x1="336" y1="208" x2="336" y2="280" stroke="#CDCBCA" stroke-opacity="0.28" stroke-width="4" stroke-linecap="round" />
+
+  <!-- Right 'z' -->
+  <path
+    d="M366 226 H400 L366 262 H400"
+    fill="none"
+    stroke="#CDCBCA"
+    stroke-opacity="0.78"
+    stroke-width="10"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Laser Crimson Glowing HUD Underline + Beacon Dot -->
+  <g filter="url(#crimsonGlow)">
+    <rect x="206" y="324" width="84" height="10" rx="5" fill="#D41514" />
+    <circle cx="308" cy="329" r="6" fill="#D41514" />
+  </g>
+</svg>

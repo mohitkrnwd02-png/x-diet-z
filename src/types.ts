@@ -50,6 +50,7 @@ export interface MealItem {
   ingredientItems?: IngredientItem[];
   healthTips: string;
   imageUrl?: string;
+  thumbnailDataUrl?: string;
   timestamp: string;
 }
 
@@ -77,6 +78,7 @@ export interface SavedMealPreset {
   ingredients: string[];
   ingredientItems?: IngredientItem[];
   healthTips: string;
+  thumbnailDataUrl?: string;
   createdAt: string;
 }
 

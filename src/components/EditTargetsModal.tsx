@@ -133,7 +133,14 @@ export const EditTargetsModal: React.FC<EditTargetsModalProps> = ({
   const atwaterFromMacros = calculateAtwaterCalories(proteinTarget, carbTarget, fatTarget);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
       <div className="glass-modal w-full max-w-xl rounded-t-[32px] sm:rounded-[32px] overflow-hidden flex flex-col max-h-[92vh]">
         <div className="relative z-10 px-6 py-4 border-b border-[rgba(205,203,202,0.14)] flex items-center justify-between">
           <div className="flex items-center gap-2 text-[#CDCBCA] font-semibold">

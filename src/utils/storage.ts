@@ -63,7 +63,7 @@ export const defaultHydrationReminders: HydrationReminderSettings = {
 };
 
 export interface DietPagluBackup {
-  app: 'Diet Paglu';
+  app: 'x Diet z' | 'Diet Paglu';
   version: number;
   exportedAt: string;
   activeProfileId?: string;
@@ -606,13 +606,13 @@ export function createDietPagluBackupPayload(): {
 
   return {
     payload: {
-      app: 'Diet Paglu',
+      app: 'x Diet z',
       version: 2,
       exportedAt,
       activeProfileId,
       data,
     },
-    filename: `diet-paglu-backup-${yyyy}-${mm}-${dd}.json`,
+    filename: `x-diet-z-backup-${yyyy}-${mm}-${dd}.json`,
     exportedAt,
   };
 }
@@ -637,12 +637,12 @@ export function parseAndValidateBackup(
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { valid: false, error: 'Invalid backup structure. Expected a Diet Paglu backup object.' };
+    return { valid: false, error: 'Invalid backup structure. Expected an x Diet z backup object.' };
   }
 
   const record = parsed as Record<string, unknown>;
-  if (record.app !== 'Diet Paglu') {
-    return { valid: false, error: 'This JSON file is not a valid Diet Paglu backup.' };
+  if (record.app !== 'x Diet z' && record.app !== 'Diet Paglu') {
+    return { valid: false, error: 'This JSON file is not a valid x Diet z backup.' };
   }
 
   if (!record.data || typeof record.data !== 'object' || Array.isArray(record.data)) {
@@ -660,7 +660,7 @@ export function parseAndValidateBackup(
 
   const entryCount = Object.keys(validData).length;
   if (entryCount === 0) {
-    return { valid: false, error: 'Backup file contains no recognizable Diet Paglu data entries.' };
+    return { valid: false, error: 'Backup file contains no recognizable x Diet z data entries.' };
   }
 
   // Validate legacy or scoped profile objects
@@ -709,7 +709,7 @@ export function parseAndValidateBackup(
     valid: true,
     entryCount,
     backup: {
-      app: 'Diet Paglu',
+      app: record.app === 'Diet Paglu' ? 'Diet Paglu' : 'x Diet z',
       version: typeof record.version === 'number' ? record.version : 1,
       exportedAt,
       activeProfileId:

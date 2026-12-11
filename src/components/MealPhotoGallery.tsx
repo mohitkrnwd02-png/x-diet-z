@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { MealCategory, MealItem } from '../types';
 import { formatDateLabel, formatFullDateLabel, getTodayDateKey } from '../utils/date';
+import { FoodVisualBadge } from './FoodVisualBadge';
 import {
   ArrowLeft,
   CalendarDays,
   Camera,
   Image as ImageIcon,
   Sparkles,
-  Utensils,
 } from 'lucide-react';
 
 interface MealPhotoGalleryProps {
@@ -39,13 +39,13 @@ export const MealPhotoGallery: React.FC<MealPhotoGalleryProps> = ({
   }, [meals]);
 
   const photosCount = useMemo(
-    () => sortedMeals.filter((m) => Boolean(m.imageUrl)).length,
+    () => sortedMeals.filter((m) => Boolean(m.thumbnailDataUrl || m.imageUrl)).length,
     [sortedMeals]
   );
 
   const filteredMeals = useMemo(() => {
     return sortedMeals.filter((meal) => {
-      if (photoFilter === 'photos' && !meal.imageUrl) return false;
+      if (photoFilter === 'photos' && !(meal.thumbnailDataUrl || meal.imageUrl)) return false;
       if (categoryFilter !== 'All' && meal.category !== categoryFilter) return false;
       return true;
     });
@@ -78,10 +78,10 @@ export const MealPhotoGallery: React.FC<MealPhotoGalleryProps> = ({
         </div>
 
         <div className="glass-subcard rounded-2xl overflow-hidden border border-[rgba(205,203,202,0.18)]">
-          {selectedMeal.imageUrl ? (
+          {(selectedMeal.thumbnailDataUrl || selectedMeal.imageUrl) ? (
             <div className="relative w-full aspect-[4/3] max-h-72 bg-[#080808] overflow-hidden">
               <img
-                src={selectedMeal.imageUrl}
+                src={selectedMeal.thumbnailDataUrl || selectedMeal.imageUrl}
                 alt={selectedMeal.foodName}
                 className="w-full h-full object-cover"
               />
@@ -92,9 +92,11 @@ export const MealPhotoGallery: React.FC<MealPhotoGalleryProps> = ({
             </div>
           ) : (
             <div className="relative px-5 pt-6 pb-4 bg-gradient-to-br from-[#D41514]/14 via-[#080808] to-[rgba(205,203,202,0.06)] border-b border-[rgba(205,203,202,0.12)] flex items-center justify-between">
-              <div className="w-11 h-11 rounded-2xl glass-well flex items-center justify-center">
-                <Utensils className="w-5 h-5 text-[#D41514]" />
-              </div>
+              <FoodVisualBadge
+                category={selectedMeal.category}
+                foodName={selectedMeal.foodName}
+                size={56}
+              />
               <span className="text-xs text-[#8E8D8C] tabular-nums">
                 {selectedMeal.weightGrams}g logged via text or preset
               </span>
@@ -244,7 +246,8 @@ export const MealPhotoGallery: React.FC<MealPhotoGalleryProps> = ({
       ) : (
         <div className={`grid ${columnsClassName} gap-3`}>
           {filteredMeals.map((meal) => {
-            const hasPhoto = Boolean(meal.imageUrl);
+            const photoSrc = meal.thumbnailDataUrl || meal.imageUrl;
+            const hasPhoto = Boolean(photoSrc);
             const dateLabel = formatDateLabel(meal.date, todayKey);
             const totalMacroGrams = Math.max(
               1,
@@ -264,7 +267,7 @@ export const MealPhotoGallery: React.FC<MealPhotoGalleryProps> = ({
                 {hasPhoto ? (
                   <>
                     <img
-                      src={meal.imageUrl}
+                      src={photoSrc}
                       alt={meal.foodName}
                       loading="lazy"
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
@@ -291,9 +294,11 @@ export const MealPhotoGallery: React.FC<MealPhotoGalleryProps> = ({
                   {/* Center Visual Anchor for meals logged without a camera photo */}
                   {!hasPhoto && (
                     <div className="my-auto space-y-2 py-1">
-                      <div className="w-8 h-8 rounded-xl glass-well flex items-center justify-center">
-                        <Utensils className="w-4 h-4 text-[#D41514]" />
-                      </div>
+                      <FoodVisualBadge
+                        category={meal.category}
+                        foodName={meal.foodName}
+                        size={44}
+                      />
                       <div className="glass-tube w-full h-1.5 rounded-full overflow-hidden flex">
                         <div className="liquid-fill-crimson h-full" style={{ width: `${proteinPct}%` }} />
                         <div className="liquid-fill-silver h-full" style={{ width: `${carbsPct}%` }} />

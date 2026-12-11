@@ -8,7 +8,7 @@ import {
   WeightEntry,
   HydrationReminderSettings,
 } from '../types';
-import { calculateAtwaterCalories, round1, summarizeMeals } from '../utils/nutrition';
+import { summarizeMeals } from '../utils/nutrition';
 import {
   formatDateLabel,
   formatFullDateLabel,
@@ -18,7 +18,9 @@ import {
 import { WeightLogCard } from '../components/WeightLogCard';
 import { WaterTrackerCard } from '../components/WaterTrackerCard';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
-import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
+import { BrandLogo } from '../components/BrandLogo';
+import { FoodVisualBadge } from '../components/FoodVisualBadge';
+import { LaserScanPlateIllustration } from '../components/LaserScanPlateIllustration';
 import {
   Plus,
   Trash2,
@@ -36,8 +38,6 @@ import {
   ChefHat,
   CalendarDays,
   History,
-  Pencil,
-  Check,
   X,
 } from 'lucide-react';
 
@@ -54,7 +54,6 @@ interface HomeScreenProps {
   waterLogs: Record<string, number>;
   hydrationReminders: HydrationReminderSettings;
   onDeleteMeal: (id: string, dateKey: string) => void;
-  onUpdateMeal: (meal: MealItem) => void;
   onSaveMealForDate: (meal: Omit<MealItem, 'id' | 'timestamp'>) => void;
   onSavePreset: (preset: Omit<SavedMealPreset, 'id' | 'createdAt'>) => void;
   onDeletePreset: (id: string) => void;
@@ -67,10 +66,10 @@ interface HomeScreenProps {
   onOpenScan: () => void;
   onQuickTextLog: (query: string) => void;
   onQuickAdd: () => void;
+  onCreatePreset?: () => void;
   onOpenEditTargets: () => void;
   onOpenRecipeBuilder: () => void;
   onOpenHistory: () => void;
-  onOpenApiKeyModal: (reason?: string) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -86,7 +85,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   waterLogs,
   hydrationReminders,
   onDeleteMeal,
-  onUpdateMeal,
   onSaveMealForDate,
   onSavePreset,
   onDeletePreset,
@@ -99,24 +97,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenScan,
   onQuickTextLog,
   onQuickAdd,
+  onCreatePreset,
   onOpenEditTargets,
   onOpenRecipeBuilder,
   onOpenHistory,
-  onOpenApiKeyModal,
 }) => {
   const [expandedMealId, setExpandedMealId] = useState<string | null>(null);
-  const [editingMealId, setEditingMealId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState<{
-    foodName: string;
-    category: MealCategory;
-    weightGrams: number;
+  const [quickTextInput, setQuickTextInput] = useState('');
+  const [justLoggedPresetId, setJustLoggedPresetId] = useState<string | null>(null);
+  const [savedMealIds, setSavedMealIds] = useState<Record<string, boolean>>({});
+  const [lightboxItem, setLightboxItem] = useState<{
+    src: string;
+    title: string;
+    subtitle: string;
+    calories: number;
     protein: number;
     carbs: number;
     fats: number;
   } | null>(null);
-  const [quickTextInput, setQuickTextInput] = useState('');
-  const [justLoggedPresetId, setJustLoggedPresetId] = useState<string | null>(null);
-  const [savedMealIds, setSavedMealIds] = useState<Record<string, boolean>>({});
   const dateInputRef = useRef<HTMLInputElement | null>(null);
 
   // Date-indexed lookup for active selectedDate
@@ -169,8 +167,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const changeDate = (days: number) => {
     const next = shiftDateKey(selectedDate, days);
     if (next > todayKey) return;
-    setEditingMealId(null);
-    setEditDraft(null);
     onSelectDate(next);
   };
 
@@ -178,44 +174,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const val = e.target.value;
     if (!isValidDateKey(val)) return;
     const clamped = val > todayKey ? todayKey : val;
-    setEditingMealId(null);
-    setEditDraft(null);
     onSelectDate(clamped);
-  };
-
-  const startEditingMeal = (meal: MealItem) => {
-    setExpandedMealId(meal.id);
-    setEditingMealId(meal.id);
-    setEditDraft({
-      foodName: meal.foodName,
-      category: meal.category,
-      weightGrams: Number(meal.weightGrams) || 0,
-      protein: Number(meal.protein) || 0,
-      carbs: Number(meal.carbs) || 0,
-      fats: Number(meal.fats) || 0,
-    });
-  };
-
-  const handleSaveMealEdit = (originalMeal: MealItem) => {
-    if (!editDraft || !editDraft.foodName.trim()) return;
-    const cleanP = round1(editDraft.protein);
-    const cleanC = round1(editDraft.carbs);
-    const cleanF = round1(editDraft.fats);
-    const cleanWeight = round1(editDraft.weightGrams);
-    const exactCalories = calculateAtwaterCalories(cleanP, cleanC, cleanF);
-
-    onUpdateMeal({
-      ...originalMeal,
-      foodName: editDraft.foodName.trim(),
-      category: editDraft.category,
-      weightGrams: cleanWeight,
-      protein: cleanP,
-      carbs: cleanC,
-      fats: cleanF,
-      calories: exactCalories,
-    });
-    setEditingMealId(null);
-    setEditDraft(null);
   };
 
   const handleQuickTextSubmit = (e: React.FormEvent) => {
@@ -239,12 +198,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       ingredients: preset.ingredients,
       ingredientItems: preset.ingredientItems,
       healthTips: preset.healthTips,
+      thumbnailDataUrl: preset.thumbnailDataUrl,
+      imageUrl: preset.thumbnailDataUrl,
     });
     setJustLoggedPresetId(preset.id);
     setTimeout(() => setJustLoggedPresetId(null), 1500);
   };
 
   const handleSaveExistingMealAsPreset = (meal: MealItem) => {
+    const thumb = meal.thumbnailDataUrl || meal.imageUrl;
     onSavePreset({
       name: meal.foodName,
       category: meal.category,
@@ -256,6 +218,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       ingredients: meal.ingredients,
       ingredientItems: meal.ingredientItems,
       healthTips: meal.healthTips,
+      thumbnailDataUrl: thumb,
     });
     setSavedMealIds((prev) => ({ ...prev, [meal.id]: true }));
   };
@@ -266,23 +229,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-extrabold tracking-tight leading-tight flex items-baseline gap-1.5">
-              <span>
-                <span className="text-[#CDCBCA]">Diet</span>{' '}
-                <span className="text-[#D41514]">Paglu</span>
-              </span>
+            <h1 className="leading-tight">
+              <BrandLogo size="md" showTagline={false} />
             </h1>
-            <p className="text-[11px] text-[#8E8D8C] leading-tight truncate mt-0.5">
-              <span>Track Every Bite</span>
+            <p className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#CDCBCA]/55 leading-tight truncate mt-1.5">
+              <span>PRECISION MACRO HUD</span>
               <span aria-hidden="true"> · </span>
-              <span className="text-[#CDCBCA]/90 font-medium">{profile.name}</span>
+              <span className="text-[#CDCBCA]/90 font-sans normal-case tracking-normal text-[11px] font-medium">
+                {profile.name}
+              </span>
               <span aria-hidden="true"> · </span>
-              <span className="text-[#E63946] font-semibold tabular-nums">{profile.streak}d streak</span>
+              <span className="text-[#E63946] font-sans normal-case tracking-normal text-[11px] font-semibold tabular-nums">
+                {profile.streak}d streak
+              </span>
             </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-            <ApiKeyStatusPill onClick={() => onOpenApiKeyModal()} />
             <button
               type="button"
               onClick={onOpenHistory}
@@ -351,11 +314,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {selectedDate !== todayKey && (
               <button
                 type="button"
-                onClick={() => {
-                  setEditingMealId(null);
-                  setEditDraft(null);
-                  onSelectDate(todayKey);
-                }}
+                onClick={() => onSelectDate(todayKey)}
                 className="glass-btn-crimson px-3 py-2.5 rounded-xl text-xs font-semibold"
               >
                 Today
@@ -620,7 +579,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={onQuickAdd}
+                    onClick={onCreatePreset || onQuickAdd}
                     className="glass-btn-silver text-xs font-semibold px-3 py-1.5 rounded-xl"
                   >
                     + Create Preset
@@ -630,12 +589,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
               {presets.length === 0 ? (
                 <p className="text-xs text-[#8E8D8C] py-2">
-                  No saved presets yet. Save any scanned or custom meal using the bookmark icon to log it in 1 tap.
+                  No saved presets yet. Save any meal using the bookmark icon to log it here in 1 tap.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {presets.map((preset) => {
                     const wasJustLogged = justLoggedPresetId === preset.id;
+                    const presetPhoto = preset.thumbnailDataUrl;
                     return (
                       <SpecularGlassCard
                         key={preset.id}
@@ -643,7 +603,37 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         interactiveSpecular={false}
                         className="rounded-xl p-3"
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2.5">
+                          {presetPhoto ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightboxItem({
+                                  src: presetPhoto,
+                                  title: preset.name,
+                                  subtitle: `${preset.category} · ${preset.weightGrams}g Preset`,
+                                  calories: preset.calories,
+                                  protein: preset.protein,
+                                  carbs: preset.carbs,
+                                  fats: preset.fats,
+                                })
+                              }
+                              className="w-14 h-14 rounded-xl overflow-hidden border border-[#CDCBCA]/25 bg-[#080808] shrink-0 cursor-pointer hover:border-[#D41514]/70 transition-colors"
+                              aria-label={`Preview ${preset.name} photo`}
+                            >
+                              <img
+                                src={presetPhoto}
+                                alt={preset.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          ) : (
+                            <FoodVisualBadge
+                              category={preset.category}
+                              foodName={preset.name}
+                              size={56}
+                            />
+                          )}
                           <div className="min-w-0 flex-1">
                             <h3 className="text-xs font-semibold text-[#CDCBCA] truncate">{preset.name}</h3>
                             <p className="text-[11px] text-[#8E8D8C] tabular-nums mt-0.5">
@@ -709,6 +699,40 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
             </div>
 
+            {todayMeals.length === 0 && (
+              <SpecularGlassCard className="rounded-2xl p-5 text-center">
+                <div className="space-y-3">
+                  <LaserScanPlateIllustration />
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-[#CDCBCA]">
+                      Scan or Add Your First Meal
+                    </h3>
+                    <p className="text-xs text-[#8E8D8C] max-w-xs mx-auto leading-relaxed">
+                      Capture a photo with AI Meal Scanner or build a custom multi-ingredient meal with exact gram weights.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={onOpenScan}
+                      className="glass-btn-crimson px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Photo Scan</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onQuickAdd}
+                      className="glass-btn-silver px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#E63946]" />
+                      <span>Custom Add</span>
+                    </button>
+                  </div>
+                </div>
+              </SpecularGlassCard>
+            )}
+
             {categories.map((cat) => {
               const catMeals = todayMeals.filter((m) => m.category === cat);
               const { calories: catCalories } = summarizeMeals(catMeals);
@@ -721,29 +745,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <Utensils className="w-4 h-4 text-[#D41514]" />
                         <h3 className="font-semibold text-[#CDCBCA] text-sm">{cat}</h3>
                       </div>
-                      <span className="text-xs font-medium text-[#8E8D8C] tabular-nums">{catCalories} kcal</span>
+                      <span className="text-xs font-medium text-[#8E8D8C] tabular-nums">
+                        {catCalories} kcal
+                      </span>
                     </div>
 
                     {catMeals.length === 0 ? (
                       <div className="text-xs text-[#8E8D8C] py-2 flex items-center justify-between">
                         <span>No items logged yet</span>
                         <button
+                          type="button"
                           onClick={onOpenScan}
-                          className="glass-btn-silver text-xs font-medium flex items-center gap-1 px-2.5 py-1 rounded-lg"
+                          className="text-[#E63946] font-medium flex items-center gap-1 hover:underline"
                         >
-                          <Plus className="w-3 h-3 text-[#E63946]" /> Add {cat}
+                          <Plus className="w-3.5 h-3.5" /> Add {cat}
                         </button>
                       </div>
                     ) : (
                       <div className="space-y-2 pt-1">
                         {catMeals.map((meal) => {
                           const isExpanded = expandedMealId === meal.id;
-                          const isEditing = editingMealId === meal.id && editDraft !== null;
                           const hasDetails =
                             (meal.ingredientItems && meal.ingredientItems.length > 0) || meal.healthTips;
                           const isSavedAsPreset =
                             savedMealIds[meal.id] ||
                             presets.some((p) => p.name === meal.foodName && p.calories === meal.calories);
+                          const mealPhoto = meal.thumbnailDataUrl || meal.imageUrl;
 
                           return (
                             <SpecularGlassCard
@@ -754,11 +781,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                             >
                               <div className="space-y-2">
                                 <div className="flex items-center justify-between gap-2.5">
-                                  {meal.imageUrl && (
-                                    <img
-                                      src={meal.imageUrl}
-                                      alt={meal.foodName}
-                                      className="w-12 h-12 rounded-lg object-cover shrink-0 border border-[rgba(205,203,202,0.2)]"
+                                  {mealPhoto ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setLightboxItem({
+                                          src: mealPhoto,
+                                          title: meal.foodName,
+                                          subtitle: `${meal.category} · ${meal.weightGrams}g`,
+                                          calories: meal.calories,
+                                          protein: Number(meal.protein),
+                                          carbs: Number(meal.carbs),
+                                          fats: Number(meal.fats),
+                                        })
+                                      }
+                                      className="w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-[#CDCBCA]/25 bg-[#080808] cursor-pointer hover:border-[#D41514]/70 transition-colors"
+                                      aria-label={`Preview ${meal.foodName} photo`}
+                                    >
+                                      <img
+                                        src={mealPhoto}
+                                        alt={meal.foodName}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </button>
+                                  ) : (
+                                    <FoodVisualBadge
+                                      category={meal.category}
+                                      foodName={meal.foodName}
+                                      size={56}
                                     />
                                   )}
                                   <button
@@ -780,32 +830,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                                       ) : null}
                                     </div>
                                     <p className="text-xs text-[#8E8D8C] tabular-nums mt-0.5">
-                                      {meal.weightGrams}g · P {Number(meal.protein).toFixed(1)}g · C{' '}
-                                      {Number(meal.carbs).toFixed(1)}g · F {Number(meal.fats).toFixed(1)}g
+                                      P {Number(meal.protein).toFixed(1)}g · C {Number(meal.carbs).toFixed(1)}g · F{' '}
+                                      {Number(meal.fats).toFixed(1)}g
                                     </p>
                                   </button>
-                                  <div className="text-right shrink-0 flex items-center gap-1">
-                                    <div className="mr-1">
+                                  <div className="text-right shrink-0 flex items-center gap-1.5">
+                                    <div className="mr-0.5">
                                       <span className="cascade-t3 text-xs sm:text-sm font-bold text-[#E63946] tabular-nums">
                                         {meal.calories}
                                       </span>
                                       <span className="cascade-t2 text-[11px] text-[#8E8D8C] block">kcal</span>
                                     </div>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        isEditing ? (setEditingMealId(null), setEditDraft(null)) : startEditingMeal(meal)
-                                      }
-                                      title="Edit entry"
-                                      className={`min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg transition-colors ${
-                                        isEditing
-                                          ? 'text-[#D41514] bg-[#D41514]/15 border border-[#D41514]/40'
-                                          : 'text-[#8E8D8C] hover:text-[#CDCBCA] hover:bg-white/5'
-                                      }`}
-                                      aria-label={`Edit ${meal.foodName}`}
-                                    >
-                                      <Pencil className="w-3.5 h-3.5" />
-                                    </button>
                                     <button
                                       type="button"
                                       onClick={() => handleSaveExistingMealAsPreset(meal)}
@@ -834,133 +869,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                                   </div>
                                 </div>
 
-                                {isEditing && editDraft && (
-                                  <div className="pt-2.5 border-t border-[rgba(205,203,202,0.14)] space-y-2.5">
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                      <div>
-                                        <label className="text-[11px] text-[#8E8D8C] mb-1 block">Food Name</label>
-                                        <input
-                                          type="text"
-                                          value={editDraft.foodName}
-                                          onChange={(e) =>
-                                            setEditDraft({ ...editDraft, foodName: e.target.value })
-                                          }
-                                          className="glass-well w-full rounded-xl px-3 py-1.5 text-xs"
-                                        />
-                                      </div>
-                                      <div>
-                                        <label className="text-[11px] text-[#8E8D8C] mb-1 block">Category</label>
-                                        <select
-                                          value={editDraft.category}
-                                          onChange={(e) =>
-                                            setEditDraft({
-                                              ...editDraft,
-                                              category: e.target.value as MealCategory,
-                                            })
-                                          }
-                                          className="glass-well w-full rounded-xl px-3 py-1.5 text-xs"
-                                        >
-                                          {categories.map((c) => (
-                                            <option key={c} value={c}>
-                                              {c}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-4 gap-2">
-                                      <div>
-                                        <label className="text-[11px] text-[#8E8D8C] mb-1 block">Weight (g)</label>
-                                        <input
-                                          type="number"
-                                          step="0.5"
-                                          min={0}
-                                          value={editDraft.weightGrams}
-                                          onChange={(e) =>
-                                            setEditDraft({ ...editDraft, weightGrams: Number(e.target.value) })
-                                          }
-                                          className="glass-well w-full rounded-xl px-2.5 py-1.5 text-xs tabular-nums"
-                                        />
-                                      </div>
-                                      <div>
-                                        <label className="text-[11px] text-[#8E8D8C] mb-1 block">Protein (g)</label>
-                                        <input
-                                          type="number"
-                                          step="0.1"
-                                          min={0}
-                                          value={editDraft.protein}
-                                          onChange={(e) =>
-                                            setEditDraft({ ...editDraft, protein: Number(e.target.value) })
-                                          }
-                                          className="glass-well w-full rounded-xl px-2.5 py-1.5 text-xs tabular-nums"
-                                        />
-                                      </div>
-                                      <div>
-                                        <label className="text-[11px] text-[#8E8D8C] mb-1 block">Carbs (g)</label>
-                                        <input
-                                          type="number"
-                                          step="0.1"
-                                          min={0}
-                                          value={editDraft.carbs}
-                                          onChange={(e) =>
-                                            setEditDraft({ ...editDraft, carbs: Number(e.target.value) })
-                                          }
-                                          className="glass-well w-full rounded-xl px-2.5 py-1.5 text-xs tabular-nums"
-                                        />
-                                      </div>
-                                      <div>
-                                        <label className="text-[11px] text-[#8E8D8C] mb-1 block">Fats (g)</label>
-                                        <input
-                                          type="number"
-                                          step="0.1"
-                                          min={0}
-                                          value={editDraft.fats}
-                                          onChange={(e) =>
-                                            setEditDraft({ ...editDraft, fats: Number(e.target.value) })
-                                          }
-                                          className="glass-well w-full rounded-xl px-2.5 py-1.5 text-xs tabular-nums"
-                                        />
-                                      </div>
-                                    </div>
-
-                                    <div className="flex items-center justify-between gap-2 pt-1">
-                                      <span className="text-[11px] text-[#8E8D8C] tabular-nums">
-                                        Atwater:{' '}
-                                        <strong className="text-[#E63946]">
-                                          {calculateAtwaterCalories(
-                                            editDraft.protein,
-                                            editDraft.carbs,
-                                            editDraft.fats
-                                          )}{' '}
-                                          kcal
-                                        </strong>
-                                      </span>
-                                      <div className="flex items-center gap-2">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setEditingMealId(null);
-                                            setEditDraft(null);
-                                          }}
-                                          className="glass-btn-silver px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1"
-                                        >
-                                          <X className="w-3.5 h-3.5" /> Cancel
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleSaveMealEdit(meal)}
-                                          disabled={!editDraft.foodName.trim()}
-                                          className="glass-btn-crimson px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
-                                        >
-                                          <Check className="w-3.5 h-3.5" /> Save
-                                        </button>
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
-
-                                {isExpanded && !isEditing && hasDetails && (
+                                {isExpanded && hasDetails && (
                                   <div className="pt-2 border-t border-[rgba(205,203,202,0.12)] space-y-2 text-xs">
                                     {meal.ingredientItems && meal.ingredientItems.length > 0 && (
                                       <div className="space-y-1">
@@ -1060,6 +969,65 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </SpecularGlassCard>
         </div>
       </div>
+
+      {/* Meal / Preset Photo Lightbox Preview */}
+      {lightboxItem && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightboxItem(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${lightboxItem.title} photo preview`}
+          className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div className="glass-modal w-full max-w-sm rounded-[28px] overflow-hidden border border-[#CDCBCA]/25">
+            <div className="relative bg-[#080808] aspect-square w-full overflow-hidden">
+              <img
+                src={lightboxItem.src}
+                alt={lightboxItem.title}
+                className="w-full h-full object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => setLightboxItem(null)}
+                className="glass-btn-silver absolute top-3 right-3 w-10 h-10 rounded-full flex items-center justify-center"
+                aria-label="Close photo preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#080808] via-[#080808]/60 to-transparent"
+              />
+            </div>
+            <div className="p-4 space-y-2.5 bg-[#080808]/95">
+              <div>
+                <p className="text-[11px] text-[#8E8D8C] tabular-nums">{lightboxItem.subtitle}</p>
+                <h3 className="text-sm font-bold text-[#CDCBCA] mt-0.5">{lightboxItem.title}</h3>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5 text-center tabular-nums">
+                <div className="glass-well rounded-xl py-2 px-1">
+                  <span className="text-[10px] text-[#8E8D8C] block">Calories</span>
+                  <span className="text-xs font-bold text-[#D41514]">{lightboxItem.calories}</span>
+                </div>
+                <div className="glass-well rounded-xl py-2 px-1">
+                  <span className="text-[10px] text-[#8E8D8C] block">Protein</span>
+                  <span className="text-xs font-semibold text-[#CDCBCA]">{lightboxItem.protein.toFixed(1)}g</span>
+                </div>
+                <div className="glass-well rounded-xl py-2 px-1">
+                  <span className="text-[10px] text-[#8E8D8C] block">Carbs</span>
+                  <span className="text-xs font-semibold text-[#CDCBCA]">{lightboxItem.carbs.toFixed(1)}g</span>
+                </div>
+                <div className="glass-well rounded-xl py-2 px-1">
+                  <span className="text-[10px] text-[#8E8D8C] block">Fats</span>
+                  <span className="text-xs font-semibold text-[#CDCBCA]">{lightboxItem.fats.toFixed(1)}g</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

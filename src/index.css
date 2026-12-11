@@ -403,3 +403,25 @@ input[type='date']::-webkit-calendar-picker-indicator {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(212, 21, 20, 0.6);
 }
+
+@keyframes hud-scan-sweep {
+  0%,
+  100% {
+    transform: translateY(-28px);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(28px);
+    opacity: 1;
+  }
+}
+
+.hud-scan-beam {
+  animation: hud-scan-sweep 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-scan-beam {
+    animation: none;
+  }
+}
