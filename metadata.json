@@ -1,0 +1,6 @@
+{
+  "name": "Cal AI - AI Calorie Tracker",
+  "description": "AI-powered calorie scanner and nutrition tracker. Snap a photo of your food to instantly estimate calories and macros.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

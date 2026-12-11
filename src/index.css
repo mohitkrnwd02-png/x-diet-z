@@ -1,0 +1,405 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg-obsidian: #080808;
+  --surface-glass: rgba(18, 18, 22, 0.50);
+  --surface-subglass: rgba(14, 14, 18, 0.46);
+  --surface-modal: rgba(14, 14, 17, 0.72);
+  --surface-well: rgba(8, 8, 8, 0.65);
+  --text-chrome: #CDCBCA;
+  --text-muted: #8E8D8C;
+  --accent-crimson: #D41514;
+  --accent-crimson-soft: #E63946;
+}
+
+html,
+body {
+  background-color: #080808;
+  color: #CDCBCA;
+  font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Hyper-Liquid Glass Cards & Surfaces */
+.glass-card {
+  position: relative;
+  background: rgba(18, 18, 22, 0.50);
+  backdrop-filter: blur(28px) saturate(210%);
+  -webkit-backdrop-filter: blur(28px) saturate(210%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.42),
+    inset 0 -1px 2px rgba(205, 203, 202, 0.14),
+    0 18px 40px -12px rgba(0, 0, 0, 0.85);
+}
+
+.glass-subcard {
+  position: relative;
+  background: rgba(14, 14, 18, 0.46);
+  backdrop-filter: blur(20px) saturate(190%);
+  -webkit-backdrop-filter: blur(20px) saturate(190%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.28),
+    inset 0 -1px 1px rgba(205, 203, 202, 0.10),
+    0 10px 24px -10px rgba(0, 0, 0, 0.78);
+}
+
+.glass-modal {
+  position: relative;
+  background: rgba(14, 14, 17, 0.72);
+  backdrop-filter: blur(36px) saturate(220%);
+  -webkit-backdrop-filter: blur(36px) saturate(220%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.45),
+    inset 0 -1px 2px rgba(205, 203, 202, 0.16),
+    0 28px 64px -12px rgba(0, 0, 0, 0.92);
+}
+
+.glass-card::before,
+.glass-subcard::before,
+.glass-modal::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.32),
+    rgba(205, 203, 202, 0.08) 46%,
+    rgba(212, 21, 20, 0.22)
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Recessed Obsidian Glass Wells (Inputs, Selects, Textareas, Toggles) */
+.glass-well {
+  background: rgba(8, 8, 8, 0.65);
+  border: 1px solid rgba(205, 203, 202, 0.20);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.78),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  color: #CDCBCA;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.glass-well::placeholder {
+  color: rgba(142, 141, 140, 0.72);
+}
+
+.glass-well:focus,
+.glass-well:focus-within {
+  outline: none;
+  border-color: #D41514;
+  background: rgba(8, 8, 8, 0.80);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.8),
+    0 0 0 2px rgba(212, 21, 20, 0.35),
+    0 0 18px rgba(212, 21, 20, 0.28);
+}
+
+/* Recessed Dark Glass Progress Tubes & Liquid Mercury Fills */
+.glass-tube {
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(205, 203, 202, 0.14);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.88),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.liquid-fill-crimson {
+  background: linear-gradient(180deg, #F02827 0%, #D41514 55%, #9B0C0B 100%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.55),
+    0 0 14px rgba(212, 21, 20, 0.50);
+}
+
+.liquid-fill-silver {
+  background: linear-gradient(180deg, #ECEAE9 0%, #CDCBCA 55%, #949291 100%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.55),
+    0 0 10px rgba(205, 203, 202, 0.32);
+}
+
+/* Refractive Liquid Glass Buttons */
+.glass-btn-crimson {
+  background: rgba(212, 21, 20, 0.85);
+  backdrop-filter: blur(18px) saturate(190%);
+  -webkit-backdrop-filter: blur(18px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.45),
+    inset 0 -1px 2px rgba(96, 6, 6, 0.45),
+    0 8px 24px rgba(212, 21, 20, 0.40);
+  color: #FFFFFF;
+  transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease, opacity 160ms ease;
+}
+
+.glass-btn-crimson:hover:not(:disabled) {
+  background: rgba(226, 26, 25, 0.94);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.55),
+    inset 0 -1px 2px rgba(96, 6, 6, 0.45),
+    0 10px 28px rgba(212, 21, 20, 0.55);
+}
+
+.glass-btn-crimson:active:not(:disabled):not(.hydraulic-pill-t1-active) {
+  transform: scale(0.985);
+}
+
+.glass-btn-silver {
+  background: rgba(205, 203, 202, 0.12);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid rgba(205, 203, 202, 0.28);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.32),
+    inset 0 -1px 1px rgba(205, 203, 202, 0.12),
+    0 6px 16px rgba(0, 0, 0, 0.45);
+  color: #CDCBCA;
+  transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.glass-btn-silver:hover:not(:disabled) {
+  background: rgba(205, 203, 202, 0.20);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #FFFFFF;
+}
+
+.glass-btn-silver:active:not(:disabled):not(.hydraulic-pill-t1-active) {
+  transform: scale(0.985);
+}
+
+/* ============================================================================
+   Hydraulic Glass Cushion Micro-Animation (Weighted Damper + 3-Tier Cascade)
+   Strict exclusions: never targets <nav> bottom navigation bar
+   ============================================================================ */
+button:not(nav button),
+.cascade-card,
+.cascade-pill,
+.glass-btn-crimson,
+.glass-btn-silver {
+  touch-action: manipulation;
+  will-change: transform;
+}
+
+.cascade-t2,
+.cascade-t3 {
+  will-change: transform;
+}
+
+span.hydraulic-t2-active,
+span.hydraulic-t3-active,
+span.hydraulic-pill-t2-active,
+span.hydraulic-pill-t3-active {
+  display: inline-block;
+  max-width: 100%;
+}
+
+@keyframes hydraulic-tier-1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  18% {
+    transform: translate3d(0, 2px, 0) scale(0.976);
+  }
+  52% {
+    transform: translate3d(0, -2.5px, 0) scale(1.008);
+    box-shadow:
+      0 10px 24px -6px rgba(212, 21, 20, 0.34),
+      0 0 0 1px rgba(212, 21, 20, 0.35),
+      inset 0 1px 0 rgba(205, 203, 202, 0.26);
+  }
+  80% {
+    transform: translate3d(0, 0.5px, 0) scale(0.998);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hydraulic-tier-2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  18% {
+    transform: translate3d(0, 1px, 0) scale(0.985);
+  }
+  52% {
+    transform: translate3d(0, -2px, 0) scale(1.015);
+  }
+  80% {
+    transform: translate3d(0, 0.3px, 0) scale(0.999);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hydraulic-fill-sheen {
+  0%,
+  18%,
+  100% {
+    filter: brightness(1);
+  }
+  52% {
+    filter: brightness(1.16) drop-shadow(0 0 8px rgba(212, 21, 20, 0.55));
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.65),
+      0 0 16px rgba(212, 21, 20, 0.68);
+  }
+}
+
+@keyframes hydraulic-tier-3 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 0 0 rgba(212, 21, 20, 0));
+  }
+  18% {
+    transform: translate3d(0, 0.5px, 0) scale(0.975);
+  }
+  52% {
+    transform: translate3d(0, -4px, 0) scale(1.1);
+    filter: drop-shadow(0 4px 10px rgba(212, 21, 20, 0.42));
+  }
+  80% {
+    transform: translate3d(0, 0.3px, 0) scale(0.995);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 0 0 rgba(212, 21, 20, 0));
+  }
+}
+
+@keyframes hydraulic-pill-1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  18% {
+    transform: translate3d(0, 1.5px, 0) scale(0.94);
+  }
+  52% {
+    transform: translate3d(0, -2px, 0) scale(1.03);
+    box-shadow:
+      0 10px 22px -6px rgba(212, 21, 20, 0.42),
+      0 0 0 1px rgba(212, 21, 20, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  }
+  80% {
+    transform: translate3d(0, 0.5px, 0) scale(0.996);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hydraulic-pill-2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  18% {
+    transform: translate3d(0, 0.8px, 0) scale(0.985);
+  }
+  52% {
+    transform: translate3d(0, -1.5px, 0) scale(1.015);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hydraulic-pill-3 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 0 0 rgba(212, 21, 20, 0));
+  }
+  18% {
+    transform: translate3d(0, 0.5px, 0) scale(0.96);
+  }
+  52% {
+    transform: translate3d(0, -3px, 0) scale(1.09);
+    filter: drop-shadow(0 4px 10px rgba(212, 21, 20, 0.42));
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 0 0 rgba(212, 21, 20, 0));
+  }
+}
+
+.hydraulic-t1-active {
+  animation: hydraulic-tier-1 640ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+.hydraulic-t2-active {
+  animation: hydraulic-tier-2 580ms cubic-bezier(0.22, 1.32, 0.36, 1) 40ms both;
+}
+
+.hydraulic-t2-active .liquid-fill-crimson,
+.hydraulic-t2-active .liquid-fill-silver {
+  animation: hydraulic-fill-sheen 580ms cubic-bezier(0.22, 1.32, 0.36, 1) 40ms both;
+}
+
+.hydraulic-t3-active {
+  animation: hydraulic-tier-3 540ms cubic-bezier(0.22, 1.38, 0.36, 1) 80ms both;
+}
+
+.hydraulic-pill-t1-active {
+  animation: hydraulic-pill-1 500ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+.hydraulic-pill-t2-active {
+  animation: hydraulic-pill-2 500ms cubic-bezier(0.22, 1.32, 0.36, 1) 35ms both;
+}
+
+.hydraulic-pill-t3-active {
+  animation: hydraulic-pill-3 500ms cubic-bezier(0.22, 1.38, 0.36, 1) 70ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hydraulic-t1-active,
+  .hydraulic-t2-active,
+  .hydraulic-t2-active .liquid-fill-crimson,
+  .hydraulic-t2-active .liquid-fill-silver,
+  .hydraulic-t3-active,
+  .hydraulic-pill-t1-active,
+  .hydraulic-pill-t2-active,
+  .hydraulic-pill-t3-active {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* Native dark select & date picker consistency */
+select option {
+  background-color: #121212;
+  color: #CDCBCA;
+}
+
+input[type='date']::-webkit-calendar-picker-indicator {
+  filter: invert(0.8);
+  cursor: pointer;
+}
+
+/* Subtle metallic scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #080808;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(205, 203, 202, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 21, 20, 0.6);
+}
