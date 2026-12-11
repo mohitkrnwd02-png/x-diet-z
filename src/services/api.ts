@@ -9,7 +9,7 @@ import {
 import { calculateAtwaterCalories, round1 } from '../utils/nutrition';
 import { USER_GEMINI_API_KEY_STORAGE_KEY } from '../utils/apiKey';
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export class GeminiApiKeyError extends Error {
   code: 'MISSING_API_KEY' | 'INVALID_API_KEY';
