@@ -1,19 +1,27 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { UserProfile, MealItem } from '../types';
 import { fetchNutritionInsights } from '../services/api';
+import { API_KEY_CHANGED_EVENT } from '../utils/apiKey';
 import { getTodayDateKey } from '../utils/date';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
-import { Sparkles, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
+import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
+import { Sparkles, RefreshCw, CheckCircle, AlertCircle, KeyRound } from 'lucide-react';
 
 interface InsightsScreenProps {
   profile: UserProfile;
   meals: MealItem[];
+  onOpenApiKeyModal?: (reason?: string) => void;
 }
 
-export const InsightsScreen: React.FC<InsightsScreenProps> = ({ profile, meals }) => {
+export const InsightsScreen: React.FC<InsightsScreenProps> = ({
+  profile,
+  meals,
+  onOpenApiKeyModal,
+}) => {
   const [tips, setTips] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [keyError, setKeyError] = useState<'MISSING_API_KEY' | 'INVALID_API_KEY' | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const loadInsights = useCallback(async () => {
@@ -25,12 +33,16 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({ profile, meals }
 
     setLoading(true);
     setError(null);
+    setKeyError(null);
     try {
       const todayStr = getTodayDateKey();
       const todayMeals = meals.filter((m) => m.date === todayStr);
       const result = await fetchNutritionInsights(profile, todayMeals, controller.signal);
-      if (!controller.signal.aborted && result.tips.length > 0) {
-        setTips(result.tips);
+      if (!controller.signal.aborted) {
+        if (result.tips.length > 0) {
+          setTips(result.tips);
+        }
+        setKeyError(result.keyError ?? null);
       }
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) return;
@@ -44,7 +56,12 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({ profile, meals }
 
   useEffect(() => {
     loadInsights();
+    const handleKeyChanged = () => {
+      loadInsights();
+    };
+    window.addEventListener(API_KEY_CHANGED_EVENT, handleKeyChanged);
     return () => {
+      window.removeEventListener(API_KEY_CHANGED_EVENT, handleKeyChanged);
       abortRef.current?.abort();
     };
   }, [loadInsights]);
@@ -54,7 +71,7 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({ profile, meals }
       {/* Sticky Hyper-Liquid Glass Header */}
       <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
         <div className="flex items-center justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-baseline gap-1.5 text-xs leading-tight">
               <span className="font-extrabold tracking-tight">
                 <span className="text-[#CDCBCA]">Diet</span>{' '}
@@ -62,19 +79,46 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({ profile, meals }
               </span>
               <span className="text-[11px] text-[#8E8D8C]">· Track Every Bite</span>
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5">Smart Insights & Tips</h1>
+            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5 truncate">
+              Smart Insights &amp; Tips
+            </h1>
           </div>
-          <button
-            type="button"
-            onClick={loadInsights}
-            disabled={loading}
-            className="glass-btn-silver px-3 py-2 rounded-xl flex items-center gap-1.5 text-xs font-semibold disabled:opacity-50"
-          >
-            <RefreshCw className={`w-4 h-4 text-[#D41514] ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <ApiKeyStatusPill onClick={() => onOpenApiKeyModal?.()} />
+            <button
+              type="button"
+              onClick={loadInsights}
+              disabled={loading}
+              className="glass-btn-silver px-3 py-2 rounded-xl flex items-center gap-1.5 text-xs font-semibold disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 text-[#D41514] ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
         </div>
       </SpecularGlassCard>
+
+      {keyError && (
+        <SpecularGlassCard variant="subcard" className="rounded-2xl p-4 ring-1 ring-[#D41514]/65">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <KeyRound className="w-4 h-4 text-[#D41514] shrink-0 mt-0.5" />
+              <div className="text-xs text-[#CDCBCA] leading-relaxed">
+                {keyError === 'MISSING_API_KEY'
+                  ? 'Showing baseline targets. Add your Gemini API key for personalized AI meal insights.'
+                  : 'Your Gemini API key was rejected (400/403). Update your key to restore personalized AI tips.'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenApiKeyModal?.()}
+              className="glass-btn-crimson px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0"
+            >
+              {keyError === 'MISSING_API_KEY' ? 'Add Key' : 'Update Key'}
+            </button>
+          </div>
+        </SpecularGlassCard>
+      )}
 
       {error && (
         <div className="p-4 bg-[#D41514]/15 border border-[#D41514]/45 rounded-2xl flex items-center justify-between gap-3 text-[#E63946] text-xs">

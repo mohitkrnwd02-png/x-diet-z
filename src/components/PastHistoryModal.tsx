@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo } from 'react';
-import { MealsByDate } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { MealItem, MealsByDate } from '../types';
 import { summarizeMeals } from '../utils/nutrition';
 import { formatFullDateLabel, getTodayDateKey } from '../utils/date';
-import { History, X, ChevronRight, CalendarDays, Droplets } from 'lucide-react';
+import { MealPhotoGallery } from './MealPhotoGallery';
+import { History, X, ChevronRight, CalendarDays, Droplets, LayoutGrid, List } from 'lucide-react';
 
 interface PastHistoryModalProps {
   isOpen: boolean;
@@ -33,7 +34,14 @@ export const PastHistoryModal: React.FC<PastHistoryModalProps> = ({
   selectedDate,
   onSelectDate,
 }) => {
+  const [viewMode, setViewMode] = useState<'days' | 'gallery'>('days');
   const todayKey = getTodayDateKey();
+
+  useEffect(() => {
+    if (!isOpen) {
+      setViewMode('days');
+    }
+  }, [isOpen]);
 
   // Lock background page scroll while modal is open
   useEffect(() => {
@@ -77,6 +85,16 @@ export const PastHistoryModal: React.FC<PastHistoryModalProps> = ({
     });
   }, [mealsByDate, waterLogs]);
 
+  const allMeals: MealItem[] = useMemo(() => {
+    const list: MealItem[] = [];
+    for (const dayMeals of Object.values(mealsByDate)) {
+      if (Array.isArray(dayMeals)) {
+        list.push(...dayMeals);
+      }
+    }
+    return list;
+  }, [mealsByDate]);
+
   if (!isOpen) return null;
 
   const totalRecordedMeals = rows.reduce((sum, r) => sum + r.mealCount, 0);
@@ -88,32 +106,71 @@ export const PastHistoryModal: React.FC<PastHistoryModalProps> = ({
       aria-modal="true"
       aria-labelledby="past-history-modal-title"
     >
-      <div className="glass-modal w-full h-[100dvh] sm:h-auto sm:max-h-[88vh] sm:max-w-lg rounded-none sm:rounded-[32px] flex flex-col overflow-hidden">
+      <div className="glass-modal w-full h-[100dvh] sm:h-auto sm:max-h-[88vh] sm:max-w-xl rounded-none sm:rounded-[32px] flex flex-col overflow-hidden">
         {/* 1. Pinned Frosted Header */}
-        <div className="relative z-20 shrink-0 bg-[#080808]/95 backdrop-blur-xl border-b border-[rgba(205,203,202,0.16)] px-5 sm:px-6 pb-3.5 pt-[max(1rem,env(safe-area-inset-top))] sm:py-4 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div id="past-history-modal-title" className="flex items-center gap-2 text-[#CDCBCA] font-semibold">
-              <History className="w-5 h-5 text-[#D41514] shrink-0" />
-              <span>Past History</span>
+        <div className="relative z-20 shrink-0 bg-[#080808]/95 backdrop-blur-xl border-b border-[rgba(205,203,202,0.16)] px-5 sm:px-6 pb-3.5 pt-[max(1rem,env(safe-area-inset-top))] sm:py-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div id="past-history-modal-title" className="flex items-center gap-2 text-[#CDCBCA] font-semibold">
+                <History className="w-5 h-5 text-[#D41514] shrink-0" />
+                <span>Past History</span>
+              </div>
+              <p className="text-[11px] text-[#8E8D8C] tabular-nums mt-0.5">
+                {rows.length} {rows.length === 1 ? 'recorded day' : 'recorded days'} · {totalRecordedMeals}{' '}
+                {totalRecordedMeals === 1 ? 'meal' : 'meals'} logged
+              </p>
             </div>
-            <p className="text-[11px] text-[#8E8D8C] tabular-nums mt-0.5">
-              {rows.length} {rows.length === 1 ? 'recorded day' : 'recorded days'} · {totalRecordedMeals}{' '}
-              {totalRecordedMeals === 1 ? 'meal' : 'meals'} logged
-            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="glass-btn-silver min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full shrink-0"
+              aria-label="Close past history"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="glass-btn-silver min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full shrink-0"
-            aria-label="Close past history"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          {/* Segmented View Toggle: Daily Log vs Photo Gallery */}
+          <div className="glass-well p-1 rounded-2xl grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('days')}
+              className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                viewMode === 'days'
+                  ? 'glass-btn-crimson'
+                  : 'text-[#8E8D8C] hover:text-[#CDCBCA]'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>Daily Summary</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('gallery')}
+              className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                viewMode === 'gallery'
+                  ? 'glass-btn-crimson'
+                  : 'text-[#8E8D8C] hover:text-[#CDCBCA]'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Photo Gallery</span>
+            </button>
+          </div>
         </div>
 
         {/* 2. Single Internal Scrollable Body */}
         <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-3">
-          {rows.length === 0 ? (
+          {viewMode === 'gallery' ? (
+            <MealPhotoGallery
+              meals={allMeals}
+              onSelectDate={(dateKey) => {
+                onSelectDate(dateKey);
+                onClose();
+              }}
+              columnsClassName="grid-cols-2 sm:grid-cols-3"
+            />
+          ) : rows.length === 0 ? (
             <div className="glass-subcard rounded-2xl p-6 text-center space-y-2">
               <CalendarDays className="w-8 h-8 text-[#D41514] mx-auto opacity-85" />
               <h3 className="text-sm font-semibold text-[#CDCBCA]">No Recorded Days Yet</h3>

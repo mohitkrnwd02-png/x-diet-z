@@ -1,6 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { FoodAnalysisResult, IngredientItem, MealCategory, MealItem, SavedMealPreset } from '../types';
-import { analyzeFoodImage, refineFoodAnalysis } from '../services/api';
+import { analyzeFoodImage, isInvalidApiKeyError, isMissingApiKeyError, refineFoodAnalysis } from '../services/api';
+import {
+  API_KEY_CHANGED_EVENT,
+  clearStoredUserGeminiApiKey,
+  getMaskedApiKeySuffix,
+  getStoredUserGeminiApiKey,
+  saveStoredUserGeminiApiKey,
+} from '../utils/apiKey';
 import {
   buildIngredientItem,
   scaleIngredientByQuantity,
@@ -21,6 +28,10 @@ import {
   Loader2,
   Wand2,
   Bookmark,
+  KeyRound,
+  Eye,
+  EyeOff,
+  ExternalLink,
 } from 'lucide-react';
 
 interface ScanModalProps {
@@ -30,6 +41,7 @@ interface ScanModalProps {
   onSavePreset?: (preset: Omit<SavedMealPreset, 'id' | 'createdAt'>) => void;
   initialTextQuery?: string | null;
   targetDate?: string;
+  onOpenApiKeyModal?: (reason?: string) => void;
 }
 
 export const ScanModal: React.FC<ScanModalProps> = ({
@@ -39,6 +51,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   onSavePreset,
   initialTextQuery,
   targetDate,
+  onOpenApiKeyModal,
 }) => {
   const [mode, setMode] = useState<'options' | 'camera' | 'upload' | 'text' | 'result'>('options');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -47,9 +60,15 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   const [refining, setRefining] = useState(false);
   const [refinementNote, setRefinementNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isKeyError, setIsKeyError] = useState(false);
   const [analysisResult, setAnalysisResult] = useState<FoodAnalysisResult | null>(null);
   const [mealCategory, setMealCategory] = useState<MealCategory>('Lunch');
   const [presetSaved, setPresetSaved] = useState(false);
+
+  const [savedApiKey, setSavedApiKey] = useState<string>(() => getStoredUserGeminiApiKey());
+  const [isEditingKey, setIsEditingKey] = useState(false);
+  const [inlineKeyInput, setInlineKeyInput] = useState('');
+  const [showInlineKey, setShowInlineKey] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -67,6 +86,23 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
+    const syncKey = () => {
+      const latest = getStoredUserGeminiApiKey();
+      setSavedApiKey(latest);
+      if (latest) {
+        setIsKeyError(false);
+      }
+    };
+    syncKey();
+    window.addEventListener(API_KEY_CHANGED_EVENT, syncKey);
+    window.addEventListener('storage', syncKey);
+    return () => {
+      window.removeEventListener(API_KEY_CHANGED_EVENT, syncKey);
+      window.removeEventListener('storage', syncKey);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!isOpen) {
       setMode('options');
       setSelectedImage(null);
@@ -74,12 +110,32 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setRefinementNote('');
       setAnalysisResult(null);
       setError(null);
+      setIsKeyError(false);
       setPresetSaved(false);
+      setIsEditingKey(false);
+      setInlineKeyInput('');
+      setShowInlineKey(false);
       stopCamera();
-    } else if (initialTextQuery && initialTextQuery.trim()) {
-      setTextPrompt(initialTextQuery.trim());
+      return;
+    }
+
+    const latestKey = getStoredUserGeminiApiKey();
+    setSavedApiKey(latestKey);
+    setIsEditingKey(false);
+    setInlineKeyInput('');
+    setShowInlineKey(false);
+    setIsKeyError(false);
+
+    if (initialTextQuery && initialTextQuery.trim()) {
+      const trimmed = initialTextQuery.trim();
+      setTextPrompt(trimmed);
       setPresetSaved(false);
-      runTextAnalysis(initialTextQuery.trim());
+      if (latestKey) {
+        runTextAnalysis(trimmed);
+      } else {
+        setMode('text');
+        setError(null);
+      }
     }
   }, [isOpen, initialTextQuery]);
 
@@ -106,7 +162,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   };
 
   const startCamera = async () => {
+    if (!getStoredUserGeminiApiKey()) {
+      setError('Save your Gemini API key above before scanning food.');
+      setIsKeyError(true);
+      return;
+    }
     setError(null);
+    setIsKeyError(false);
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error('Camera API unavailable');
@@ -163,7 +225,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (!getStoredUserGeminiApiKey()) {
+      setError('Save your Gemini API key above before analyzing food photos.');
+      setIsKeyError(true);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result as string;
@@ -174,13 +242,22 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   };
 
   const processImage = async (base64Img: string) => {
+    if (!getStoredUserGeminiApiKey()) {
+      setError('No Gemini API key saved. Save your API key above first.');
+      setIsKeyError(true);
+      setMode('options');
+      return;
+    }
     setLoading(true);
     setError(null);
+    setIsKeyError(false);
     try {
       const result = await analyzeFoodImage(base64Img);
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
+      const keyIssue = isMissingApiKeyError(err) || isInvalidApiKeyError(err);
+      setIsKeyError(keyIssue);
       setError(err?.message || 'Failed to analyze food.');
       setMode('options');
     } finally {
@@ -190,13 +267,22 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
   const runTextAnalysis = async (query: string) => {
     if (!query.trim()) return;
+    if (!getStoredUserGeminiApiKey()) {
+      setError('No Gemini API key saved. Save your API key above first.');
+      setIsKeyError(true);
+      setMode('text');
+      return;
+    }
     setLoading(true);
     setError(null);
+    setIsKeyError(false);
     try {
       const result = await analyzeFoodImage(undefined, query);
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
+      const keyIssue = isMissingApiKeyError(err) || isInvalidApiKeyError(err);
+      setIsKeyError(keyIssue);
       setError(err?.message || 'Failed to analyze food text.');
       setMode('text');
     } finally {
@@ -206,6 +292,33 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
   const processText = async () => {
     await runTextAnalysis(textPrompt);
+  };
+
+  const handleSaveInlineKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = inlineKeyInput.trim();
+    if (!trimmed) {
+      setError('Please paste a valid Gemini API key.');
+      setIsKeyError(true);
+      return;
+    }
+    saveStoredUserGeminiApiKey(trimmed);
+    setSavedApiKey(trimmed);
+    setInlineKeyInput('');
+    setIsEditingKey(false);
+    setShowInlineKey(false);
+    setError(null);
+    setIsKeyError(false);
+  };
+
+  const handleRemoveInlineKey = () => {
+    clearStoredUserGeminiApiKey();
+    setSavedApiKey('');
+    setInlineKeyInput('');
+    setIsEditingKey(false);
+    setShowInlineKey(false);
+    setError(null);
+    setIsKeyError(false);
   };
 
   const updateIngredientList = (nextItems: IngredientItem[]) => {
@@ -244,9 +357,16 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   const handleRefineMeal = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!analysisResult || !refinementNote.trim() || refining) return;
+    if (!getStoredUserGeminiApiKey()) {
+      setIsKeyError(true);
+      setError('No Gemini API key saved. Add your API key to refine with AI.');
+      onOpenApiKeyModal?.('Add your Gemini API key to refine ingredients with AI.');
+      return;
+    }
 
     setRefining(true);
     setError(null);
+    setIsKeyError(false);
     try {
       const refined = await refineFoodAnalysis(
         analysisResult,
@@ -256,6 +376,8 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(refined));
       setRefinementNote('');
     } catch (err: any) {
+      const keyIssue = isMissingApiKeyError(err) || isInvalidApiKeyError(err);
+      setIsKeyError(keyIssue);
       setError(err?.message || 'Could not refine meal with your note.');
     } finally {
       setRefining(false);
@@ -301,6 +423,10 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   };
 
   if (!isOpen) return null;
+
+  const hasSavedKey = savedApiKey.length > 0;
+  const maskedSuffix = getMaskedApiKeySuffix(savedApiKey);
+  const showInlineKeyCard = !loading && (mode === 'options' || mode === 'text');
 
   return (
     <div
@@ -360,40 +486,183 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
           {/* Error Banner */}
           {error && !loading && (
-            <div className="mx-5 sm:mx-6 mt-5 p-4 bg-[#D41514]/15 border border-[#D41514]/45 rounded-2xl flex items-center gap-3 text-[#E63946] text-sm">
-              <AlertCircle className="w-5 h-5 shrink-0" />
-              <span>{error}</span>
+            <div className="mx-5 sm:mx-6 mt-5 p-4 bg-[#D41514]/15 border border-[#D41514]/45 rounded-2xl flex items-center justify-between gap-3 text-[#E63946] text-sm">
+              <div className="flex items-start gap-3 min-w-0">
+                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                <span className="text-xs sm:text-sm leading-relaxed">{error}</span>
+              </div>
+              {isKeyError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mode === 'result') {
+                      onOpenApiKeyModal?.(error);
+                    } else {
+                      setIsEditingKey(true);
+                      setInlineKeyInput(savedApiKey);
+                    }
+                  }}
+                  className="glass-btn-crimson px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0"
+                >
+                  Update Key
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Your Gemini API Key Box (Directly above food photo/text inputs) */}
+          {showInlineKeyCard && (
+            <div className="px-5 sm:px-6 pt-5">
+              <div className="glass-subcard rounded-2xl p-4 space-y-3 border border-[rgba(205,203,202,0.18)]">
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <KeyRound className="w-4 h-4 text-[#D41514] shrink-0" />
+                    <span className="text-xs sm:text-sm font-semibold text-[#CDCBCA] truncate">
+                      Your Gemini API Key
+                    </span>
+                  </div>
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold text-[#E63946] hover:text-white transition-colors shrink-0"
+                  >
+                    <span>Get free API key</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                </div>
+
+                {hasSavedKey && !isEditingKey ? (
+                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+                    <div className="glass-well px-3 py-1.5 rounded-xl flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0" />
+                      <span className="text-xs font-semibold text-[#CDCBCA] tabular-nums">
+                        API Key Saved (••••{maskedSuffix})
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEditingKey(true);
+                          setInlineKeyInput(savedApiKey);
+                          setShowInlineKey(false);
+                        }}
+                        className="glass-btn-silver px-3 py-1.5 rounded-xl text-xs font-semibold"
+                      >
+                        Change
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemoveInlineKey}
+                        className="glass-btn-silver px-3 py-1.5 rounded-xl text-xs font-semibold text-[#E63946]"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveInlineKey} className="relative z-10 space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <div className="glass-well flex-1 min-w-0 rounded-xl flex items-center gap-1 pr-1">
+                        <input
+                          type={showInlineKey ? 'text' : 'password'}
+                          value={inlineKeyInput}
+                          onChange={(e) => setInlineKeyInput(e.target.value)}
+                          placeholder="Paste your Gemini API key (AIzaSy...)"
+                          autoComplete="off"
+                          spellCheck={false}
+                          className="flex-1 min-w-0 bg-transparent px-3 py-2.5 text-xs text-[#CDCBCA] placeholder:text-[#8E8D8C]/65 focus:outline-none font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowInlineKey((prev) => !prev)}
+                          className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-[#8E8D8C] hover:text-[#CDCBCA] hover:bg-white/[0.06] transition-colors shrink-0"
+                          aria-label={showInlineKey ? 'Hide API key' : 'Show API key'}
+                          title={showInlineKey ? 'Hide API key' : 'Show API key'}
+                        >
+                          {showInlineKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={!inlineKeyInput.trim()}
+                        className="glass-btn-crimson px-3.5 py-2.5 rounded-xl text-xs font-semibold disabled:opacity-40 shrink-0"
+                      >
+                        Save Key
+                      </button>
+                      {hasSavedKey && isEditingKey && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingKey(false);
+                            setInlineKeyInput('');
+                            setShowInlineKey(false);
+                          }}
+                          className="glass-btn-silver px-3 py-2.5 rounded-xl text-xs font-semibold shrink-0"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#8E8D8C] leading-snug">
+                      Stored locally in this browser&apos;s localStorage only.
+                    </p>
+                  </form>
+                )}
+              </div>
             </div>
           )}
 
           {/* Mode 1: Options */}
           {!loading && mode === 'options' && (
             <div className="p-5 sm:p-6 space-y-4">
-              <p className="text-[#8E8D8C] text-sm text-center pb-1">How would you like to log your meal?</p>
+              <p className="text-[#8E8D8C] text-sm text-center pb-1">
+                {hasSavedKey
+                  ? 'How would you like to log your meal?'
+                  : 'Save your Gemini API key above to unlock AI meal scanning'}
+              </p>
 
               <button
                 type="button"
                 onClick={startCamera}
-                className="glass-subcard cascade-card w-full p-4 rounded-2xl flex items-center gap-4 text-left group"
+                disabled={!hasSavedKey}
+                className={`glass-subcard cascade-card w-full p-4 rounded-2xl flex items-center gap-4 text-left group ${
+                  !hasSavedKey ? 'opacity-50 cursor-not-allowed' : ''
+                }`}
               >
                 <div className="relative z-10 w-12 h-12 rounded-xl glass-btn-crimson cascade-t3 flex items-center justify-center shrink-0">
                   <Camera className="w-6 h-6" />
                 </div>
                 <div className="relative z-10">
                   <h3 className="font-semibold text-[#CDCBCA] text-base">Take a Photo</h3>
-                  <p className="text-xs text-[#8E8D8C]">Capture your dish live with your camera</p>
+                  <p className="text-xs text-[#8E8D8C]">
+                    {hasSavedKey ? 'Capture your dish live with your camera' : 'Save API key above first'}
+                  </p>
                 </div>
               </button>
 
-              <label className="glass-subcard cascade-card w-full p-4 rounded-2xl flex items-center gap-4 text-left group cursor-pointer">
+              <label
+                className={`glass-subcard cascade-card w-full p-4 rounded-2xl flex items-center gap-4 text-left group ${
+                  hasSavedKey ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
+                }`}
+              >
                 <div className="relative z-10 w-12 h-12 rounded-xl glass-btn-silver cascade-t3 flex items-center justify-center text-[#D41514] shrink-0">
                   <Upload className="w-6 h-6" />
                 </div>
                 <div className="relative z-10 flex-1">
                   <h3 className="font-semibold text-[#CDCBCA] text-base">Upload from Gallery</h3>
-                  <p className="text-xs text-[#8E8D8C]">Choose a food photo from your device</p>
+                  <p className="text-xs text-[#8E8D8C]">
+                    {hasSavedKey ? 'Choose a food photo from your device' : 'Save API key above first'}
+                  </p>
                 </div>
-                <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={!hasSavedKey}
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
               </label>
 
               <button
@@ -683,17 +952,17 @@ export const ScanModal: React.FC<ScanModalProps> = ({
             <button
               type="button"
               onClick={() => setMode('options')}
-              className="glass-btn-silver flex-1 py-3 rounded-xl text-sm font-semibold"
+              className="glass-btn-silver px-5 py-3 rounded-xl text-sm font-semibold shrink-0"
             >
               Back
             </button>
             <button
               type="button"
               onClick={processText}
-              disabled={!textPrompt.trim()}
-              className="glass-btn-crimson flex-1 py-3 rounded-xl text-sm font-semibold disabled:opacity-50"
+              disabled={!hasSavedKey || !textPrompt.trim()}
+              className="glass-btn-crimson flex-1 py-3 px-4 rounded-xl text-sm font-semibold disabled:opacity-50"
             >
-              Analyze Food
+              {hasSavedKey ? 'Analyze Food' : 'Save API Key Above First'}
             </button>
           </div>
         )}

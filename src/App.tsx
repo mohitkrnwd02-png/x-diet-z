@@ -49,7 +49,10 @@ import { QuickAddModal } from './components/QuickAddModal';
 import { EditTargetsModal } from './components/EditTargetsModal';
 import { PastHistoryModal } from './components/PastHistoryModal';
 import { HydrationPromptBanner } from './components/HydrationPromptBanner';
+import { ApiKeyModal } from './components/ApiKeyModal';
 import { useGlobalDepthCascade } from './utils/depthCascade';
+
+type OverlayId = 'scan' | 'quickAdd' | 'editTargets' | 'history' | 'apiKey';
 
 export default function App() {
   useGlobalDepthCascade();
@@ -78,6 +81,177 @@ export default function App() {
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [isEditTargetsOpen, setIsEditTargetsOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
+  const [apiKeyModalReason, setApiKeyModalReason] = useState<string | null>(null);
+
+  // History API synchronization refs (modals take priority over tabs)
+  const currentTabRef = useRef<string>(currentTab);
+  currentTabRef.current = currentTab;
+  const overlayStackRef = useRef<OverlayId[]>([]);
+  const tabEntryPushedRef = useRef<boolean>(false);
+  const pendingBackStepsRef = useRef<number>(0);
+  const pendingBackFlushScheduledRef = useRef<boolean>(false);
+  const ignoreNextPopCountRef = useRef<number>(0);
+
+  const scheduleHistoryPop = useCallback((steps = 1) => {
+    if (steps <= 0 || typeof window === 'undefined') return;
+    pendingBackStepsRef.current += steps;
+    if (!pendingBackFlushScheduledRef.current) {
+      pendingBackFlushScheduledRef.current = true;
+      queueMicrotask(() => {
+        pendingBackFlushScheduledRef.current = false;
+        const totalSteps = pendingBackStepsRef.current;
+        pendingBackStepsRef.current = 0;
+        if (totalSteps > 0) {
+          ignoreNextPopCountRef.current += 1;
+          if (totalSteps === 1) {
+            window.history.back();
+          } else {
+            window.history.go(-totalSteps);
+          }
+        }
+      });
+    }
+  }, []);
+
+  const closeOverlayStateOnly = useCallback((id: OverlayId) => {
+    switch (id) {
+      case 'scan':
+        setIsScanOpen(false);
+        setQuickTextQuery(null);
+        break;
+      case 'quickAdd':
+        setIsQuickAddOpen(false);
+        break;
+      case 'editTargets':
+        setIsEditTargetsOpen(false);
+        break;
+      case 'history':
+        setIsHistoryOpen(false);
+        break;
+      case 'apiKey':
+        setIsApiKeyModalOpen(false);
+        setApiKeyModalReason(null);
+        break;
+    }
+  }, []);
+
+  const pushOverlayHistory = useCallback((id: OverlayId) => {
+    if (typeof window === 'undefined') return;
+    if (!overlayStackRef.current.includes(id)) {
+      overlayStackRef.current.push(id);
+      window.history.pushState(
+        { overlay: true, overlayId: id, tab: currentTabRef.current },
+        ''
+      );
+    }
+  }, []);
+
+  const closeOverlayWithHistorySync = useCallback(
+    (id: OverlayId) => {
+      const idx = overlayStackRef.current.lastIndexOf(id);
+      if (idx !== -1) {
+        overlayStackRef.current.splice(idx, 1);
+        scheduleHistoryPop(1);
+      }
+      closeOverlayStateOnly(id);
+    },
+    [closeOverlayStateOnly, scheduleHistoryPop]
+  );
+
+  const navigateToTab = useCallback(
+    (nextTab: string) => {
+      const prevTab = currentTabRef.current;
+      if (nextTab === prevTab) return;
+
+      if (nextTab === 'home') {
+        setCurrentTab('home');
+        if (tabEntryPushedRef.current) {
+          tabEntryPushedRef.current = false;
+          scheduleHistoryPop(1);
+        }
+        return;
+      }
+
+      setCurrentTab(nextTab);
+      if (typeof window !== 'undefined') {
+        if (prevTab === 'home' && !tabEntryPushedRef.current) {
+          tabEntryPushedRef.current = true;
+          window.history.pushState({ tab: nextTab }, '');
+        } else {
+          tabEntryPushedRef.current = true;
+          window.history.replaceState({ tab: nextTab }, '');
+        }
+      }
+    },
+    [scheduleHistoryPop]
+  );
+
+  // Initialize base history state and handle hardware/browser Back button (popstate)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if (!window.history.state?.tab && !window.history.state?.overlay) {
+      window.history.replaceState({ tab: 'home' }, '');
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (ignoreNextPopCountRef.current > 0) {
+        ignoreNextPopCountRef.current -= 1;
+        return;
+      }
+
+      // 1. Highest Priority: Close top-most active modal/overlay without exiting app
+      if (overlayStackRef.current.length > 0) {
+        const topOverlay = overlayStackRef.current.pop()!;
+        closeOverlayStateOnly(topOverlay);
+        return;
+      }
+
+      // 2. Second Priority: If on any non-home tab, navigate back to Home tab
+      if (currentTabRef.current !== 'home') {
+        tabEntryPushedRef.current = false;
+        setCurrentTab('home');
+        return;
+      }
+
+      // Handle browser Forward navigation cleanly if user moves forward onto a pushed tab
+      const targetTab = event.state?.tab;
+      if (typeof targetTab === 'string' && targetTab !== 'home' && !event.state?.overlay) {
+        tabEntryPushedRef.current = true;
+        setCurrentTab(targetTab);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [closeOverlayStateOnly]);
+
+  const openQuickAddModal = useCallback(() => {
+    setIsQuickAddOpen(true);
+    pushOverlayHistory('quickAdd');
+  }, [pushOverlayHistory]);
+
+  const openEditTargetsModal = useCallback(() => {
+    setIsEditTargetsOpen(true);
+    pushOverlayHistory('editTargets');
+  }, [pushOverlayHistory]);
+
+  const openHistoryModal = useCallback(() => {
+    setIsHistoryOpen(true);
+    pushOverlayHistory('history');
+  }, [pushOverlayHistory]);
+
+  const openApiKeyModal = useCallback(
+    (reason?: string) => {
+      setApiKeyModalReason(reason || null);
+      setIsApiKeyModalOpen(true);
+      pushOverlayHistory('apiKey');
+    },
+    [pushOverlayHistory]
+  );
 
   const reloadAllStateForProfile = useCallback((targetProfileId: string) => {
     setAccounts(getLocalUserAccounts());
@@ -274,6 +448,7 @@ export default function App() {
   };
 
   const handleResetOnboarding = () => {
+    navigateToTab('home');
     setOnboardingComplete(false, activeProfileId);
     setOnboardingDone(false);
   };
@@ -456,15 +631,20 @@ export default function App() {
     });
   };
 
-  const handleOpenQuickTextScan = (query: string) => {
-    setQuickTextQuery(query);
-    setIsScanOpen(true);
-  };
+  const handleOpenQuickTextScan = useCallback(
+    (query: string) => {
+      setQuickTextQuery(query);
+      setIsScanOpen(true);
+      pushOverlayHistory('scan');
+    },
+    [pushOverlayHistory]
+  );
 
-  const handleOpenStandardScan = () => {
+  const handleOpenStandardScan = useCallback(() => {
     setQuickTextQuery(null);
     setIsScanOpen(true);
-  };
+    pushOverlayHistory('scan');
+  }, [pushOverlayHistory]);
 
   if (!onboardingComplete) {
     return <OnboardingScreen initialProfile={profile} onComplete={handleCompleteOnboarding} />;
@@ -538,14 +718,31 @@ export default function App() {
             onApplyCalorieDelta={handleApplyCalorieDelta}
             onOpenScan={handleOpenStandardScan}
             onQuickTextLog={handleOpenQuickTextScan}
-            onQuickAdd={() => setIsQuickAddOpen(true)}
-            onOpenEditTargets={() => setIsEditTargetsOpen(true)}
-            onOpenRecipeBuilder={() => setCurrentTab('recipes')}
-            onOpenHistory={() => setIsHistoryOpen(true)}
+            onQuickAdd={openQuickAddModal}
+            onOpenEditTargets={openEditTargetsModal}
+            onOpenRecipeBuilder={() => navigateToTab('recipes')}
+            onOpenHistory={openHistoryModal}
+            onOpenApiKeyModal={openApiKeyModal}
           />
         )}
-        {currentTab === 'insights' && <InsightsScreen profile={profile} meals={allMeals} />}
-        {currentTab === 'analytics' && <AnalyticsScreen profile={profile} meals={allMeals} />}
+        {currentTab === 'insights' && (
+          <InsightsScreen
+            profile={profile}
+            meals={allMeals}
+            onOpenApiKeyModal={openApiKeyModal}
+          />
+        )}
+        {currentTab === 'analytics' && (
+          <AnalyticsScreen
+            profile={profile}
+            meals={allMeals}
+            onOpenApiKeyModal={openApiKeyModal}
+            onSelectDate={(dateKey) => {
+              setSelectedDate(dateKey);
+              navigateToTab('home');
+            }}
+          />
+        )}
         {currentTab === 'profile' && (
           <ProfileScreen
             profile={profile}
@@ -556,8 +753,9 @@ export default function App() {
             onCreateProfile={handleCreateProfile}
             onDeleteProfile={handleDeleteProfile}
             onResetOnboarding={handleResetOnboarding}
-            onOpenEditTargets={() => setIsEditTargetsOpen(true)}
+            onOpenEditTargets={openEditTargetsModal}
             onDataRestored={handleDataRestored}
+            onOpenApiKeyModal={openApiKeyModal}
           />
         )}
         {currentTab === 'recipes' && (
@@ -570,7 +768,8 @@ export default function App() {
             onDeleteRecipe={handleDeleteRecipe}
             onLogMeal={handleSaveMeal}
             onSavePreset={handleSavePreset}
-            onBack={() => setCurrentTab('home')}
+            onBack={() => navigateToTab('home')}
+            onOpenApiKeyModal={openApiKeyModal}
           />
         )}
       </main>
@@ -578,49 +777,54 @@ export default function App() {
       {/* Bottom Navigation (strictly untouched) */}
       <Navbar
         currentTab={currentTab}
-        setCurrentTab={setCurrentTab}
+        setCurrentTab={navigateToTab}
         onOpenScan={handleOpenStandardScan}
       />
 
       {/* Modals */}
       <ScanModal
         isOpen={isScanOpen}
-        onClose={() => {
-          setIsScanOpen(false);
-          setQuickTextQuery(null);
-        }}
+        onClose={() => closeOverlayWithHistorySync('scan')}
         onSaveMeal={handleSaveMeal}
         onSavePreset={handleSavePreset}
         initialTextQuery={quickTextQuery}
         targetDate={selectedDate}
+        onOpenApiKeyModal={openApiKeyModal}
       />
 
       <QuickAddModal
         isOpen={isQuickAddOpen}
-        onClose={() => setIsQuickAddOpen(false)}
+        onClose={() => closeOverlayWithHistorySync('quickAdd')}
         onAddMeal={handleSaveMeal}
         onSavePreset={handleSavePreset}
         targetDate={selectedDate}
+        onOpenApiKeyModal={openApiKeyModal}
       />
 
       <EditTargetsModal
         isOpen={isEditTargetsOpen}
-        onClose={() => setIsEditTargetsOpen(false)}
+        onClose={() => closeOverlayWithHistorySync('editTargets')}
         profile={profile}
         onSaveProfile={(updated) => setProfile(updated)}
       />
 
       <PastHistoryModal
         isOpen={isHistoryOpen}
-        onClose={() => setIsHistoryOpen(false)}
+        onClose={() => closeOverlayWithHistorySync('history')}
         mealsByDate={mealsByDate}
         waterLogs={waterLogs}
         calorieTarget={profile.calorieTarget}
         selectedDate={selectedDate}
         onSelectDate={(dateKey) => {
           setSelectedDate(dateKey);
-          setCurrentTab('home');
+          navigateToTab('home');
         }}
+      />
+
+      <ApiKeyModal
+        isOpen={isApiKeyModalOpen}
+        onClose={() => closeOverlayWithHistorySync('apiKey')}
+        reasonMessage={apiKeyModalReason}
       />
     </div>
   );

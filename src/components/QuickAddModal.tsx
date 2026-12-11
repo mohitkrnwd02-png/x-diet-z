@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MealCategory, MealItem, SavedMealPreset } from '../types';
-import { estimateQuickMeal } from '../services/api';
+import { estimateQuickMeal, isInvalidApiKeyError, isMissingApiKeyError } from '../services/api';
+import { hasSavedUserGeminiApiKey } from '../utils/apiKey';
 import { buildIngredientItem, calculateAtwaterCalories, round1 } from '../utils/nutrition';
 import { getTodayDateKey } from '../utils/date';
 import { X, Plus, Bookmark, Sparkles, Loader2, AlertCircle } from 'lucide-react';
@@ -11,6 +12,7 @@ interface QuickAddModalProps {
   onAddMeal: (meal: Omit<MealItem, 'id' | 'timestamp'>) => void;
   onSavePreset?: (preset: Omit<SavedMealPreset, 'id' | 'createdAt'>) => void;
   targetDate?: string;
+  onOpenApiKeyModal?: (reason?: string) => void;
 }
 
 export const QuickAddModal: React.FC<QuickAddModalProps> = ({
@@ -19,6 +21,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   onAddMeal,
   onSavePreset,
   targetDate,
+  onOpenApiKeyModal,
 }) => {
   const [foodName, setFoodName] = useState('');
   const [protein, setProtein] = useState<number>(0);
@@ -31,6 +34,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
   const [isEstimating, setIsEstimating] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [isKeyError, setIsKeyError] = useState(false);
   const lastEstimatedQueryRef = useRef<string>('');
   const requestCounterRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -51,13 +55,24 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       setSaveAsPreset(false);
       setIsEstimating(false);
       setAiError(null);
+      setIsKeyError(false);
       lastEstimatedQueryRef.current = '';
     }
   }, [isOpen]);
 
-  const runAiEstimate = async (query: string) => {
+  const runAiEstimate = async (query: string, openModalIfMissing = false) => {
     const trimmed = query.trim();
     if (!trimmed) return;
+
+    if (!hasSavedUserGeminiApiKey()) {
+      const msg = 'No Gemini API key saved. Add your Gemini API key to auto-fill macros.';
+      setIsKeyError(true);
+      setAiError(msg);
+      if (openModalIfMissing) {
+        onOpenApiKeyModal?.(msg);
+      }
+      return;
+    }
 
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -68,6 +83,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
     setIsEstimating(true);
     setAiError(null);
+    setIsKeyError(false);
 
     try {
       const estimate = await estimateQuickMeal(trimmed, controller.signal);
@@ -82,7 +98,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
       if (reqId !== requestCounterRef.current) return;
+      const keyIssue = isMissingApiKeyError(err) || isInvalidApiKeyError(err);
+      setIsKeyError(keyIssue);
       setAiError(err?.message || 'Could not auto-fill macros.');
+      if (isMissingApiKeyError(err) && openModalIfMissing) {
+        onOpenApiKeyModal?.(err?.message);
+      }
     } finally {
       if (reqId === requestCounterRef.current) {
         setIsEstimating(false);
@@ -90,15 +111,16 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     }
   };
 
-  // Auto-trigger Gemini AI 1.2s after user stops typing a food description
+  // Auto-trigger Gemini AI 1.2s after user stops typing a food description (only if key is saved)
   useEffect(() => {
     if (!isOpen) return;
+    if (!hasSavedUserGeminiApiKey()) return;
     const trimmed = foodName.trim();
     if (trimmed.length < 3) return;
     if (trimmed === lastEstimatedQueryRef.current) return;
 
     const timer = setTimeout(() => {
-      runAiEstimate(trimmed);
+      runAiEstimate(trimmed, false);
     }, 1200);
 
     return () => clearTimeout(timer);
@@ -202,7 +224,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               />
               <button
                 type="button"
-                onClick={() => runAiEstimate(foodName)}
+                onClick={() => runAiEstimate(foodName, true)}
                 disabled={!foodName.trim() || isEstimating}
                 className="glass-btn-silver px-4 py-2.5 rounded-xl text-xs font-semibold disabled:opacity-40 flex items-center justify-center gap-1.5 shrink-0"
               >
@@ -220,9 +242,20 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           </div>
 
           {aiError && (
-            <div className="p-3 bg-[#D41514]/15 border border-[#D41514]/45 rounded-xl flex items-center gap-2 text-[#E63946] text-xs">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{aiError}</span>
+            <div className="p-3 bg-[#D41514]/15 border border-[#D41514]/45 rounded-xl flex items-center justify-between gap-2.5 text-[#E63946] text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{aiError}</span>
+              </div>
+              {isKeyError && onOpenApiKeyModal && (
+                <button
+                  type="button"
+                  onClick={() => onOpenApiKeyModal(aiError)}
+                  className="glass-btn-crimson px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0"
+                >
+                  Update Key
+                </button>
+              )}
             </div>
           )}
 

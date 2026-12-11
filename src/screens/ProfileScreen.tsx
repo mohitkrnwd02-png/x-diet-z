@@ -10,6 +10,7 @@ import {
   parseAndValidateBackup,
 } from '../utils/storage';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
+import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
 import {
   RotateCcw,
   Check,
@@ -21,6 +22,7 @@ import {
   Users,
   UserPlus,
   Trash2,
+  KeyRound,
 } from 'lucide-react';
 
 interface ProfileScreenProps {
@@ -34,6 +36,7 @@ interface ProfileScreenProps {
   onResetOnboarding: () => void;
   onOpenEditTargets: () => void;
   onDataRestored: () => void;
+  onOpenApiKeyModal: (reason?: string) => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -47,6 +50,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onResetOnboarding,
   onOpenEditTargets,
   onDataRestored,
+  onOpenApiKeyModal,
 }) => {
   const [formData, setFormData] = useState<UserProfile>(profile);
   const [saved, setSaved] = useState(false);
@@ -197,8 +201,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-2xl mx-auto space-y-6">
       {/* Sticky Hyper-Liquid Glass Header */}
       <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
-        <div className="flex items-center justify-between gap-4">
-          <div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
             <div className="flex items-baseline gap-1.5 text-xs leading-tight">
               <span className="font-extrabold tracking-tight">
                 <span className="text-[#CDCBCA]">Diet</span>{' '}
@@ -206,16 +210,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </span>
               <span className="text-[11px] text-[#8E8D8C]">· Track Every Bite</span>
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5">Your Profile & Goals</h1>
+            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5 truncate">
+              Your Profile &amp; Goals
+            </h1>
           </div>
-          <button
-            type="button"
-            onClick={onOpenEditTargets}
-            className="glass-btn-silver px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
-          >
-            <Calculator className="w-4 h-4 text-[#D41514]" />
-            <span>Auto-Calculate Targets</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+            <ApiKeyStatusPill onClick={() => onOpenApiKeyModal()} />
+            <button
+              type="button"
+              onClick={onOpenEditTargets}
+              className="glass-btn-silver px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
+            >
+              <Calculator className="w-4 h-4 text-[#D41514]" />
+              <span className="hidden sm:inline">Auto-Calculate Targets</span>
+              <span className="sm:hidden">Targets</span>
+            </button>
+          </div>
         </div>
       </SpecularGlassCard>
 
@@ -575,11 +585,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </div>
       </SpecularGlassCard>
 
-      {/* Restart Onboarding & Reset */}
+      {/* Restart Onboarding & API Key Settings */}
       <SpecularGlassCard className="rounded-3xl p-6">
-        <div className="space-y-4">
+        <div className="space-y-3">
           <h3 className="font-bold text-[#CDCBCA] text-base">App Settings</h3>
           <button
+            type="button"
+            onClick={() => onOpenApiKeyModal()}
+            className="glass-btn-silver w-full py-3 rounded-xl text-[#CDCBCA] font-semibold text-xs flex items-center justify-center gap-2"
+          >
+            <KeyRound className="w-4 h-4 text-[#D41514]" />
+            <span>Manage Gemini API Key</span>
+          </button>
+          <button
+            type="button"
             onClick={onResetOnboarding}
             className="glass-btn-silver w-full py-3 rounded-xl text-[#E63946] font-semibold text-xs flex items-center justify-center gap-2"
           >

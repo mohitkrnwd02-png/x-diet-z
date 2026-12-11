@@ -18,6 +18,7 @@ import {
 import { WeightLogCard } from '../components/WeightLogCard';
 import { WaterTrackerCard } from '../components/WaterTrackerCard';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
+import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
 import {
   Plus,
   Trash2,
@@ -69,6 +70,7 @@ interface HomeScreenProps {
   onOpenEditTargets: () => void;
   onOpenRecipeBuilder: () => void;
   onOpenHistory: () => void;
+  onOpenApiKeyModal: (reason?: string) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -100,6 +102,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenEditTargets,
   onOpenRecipeBuilder,
   onOpenHistory,
+  onOpenApiKeyModal,
 }) => {
   const [expandedMealId, setExpandedMealId] = useState<string | null>(null);
   const [editingMealId, setEditingMealId] = useState<string | null>(null);
@@ -278,17 +281,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenHistory}
-            className="glass-btn-silver px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
-          >
-            <History className="w-3.5 h-3.5 text-[#D41514]" />
-            <span>Past History</span>
-            {recentHistoryDays.length > 0 && (
-              <span className="text-[#8E8D8C] tabular-nums">({recentHistoryDays.length})</span>
-            )}
-          </button>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+            <ApiKeyStatusPill onClick={() => onOpenApiKeyModal()} />
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="glass-btn-silver px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
+            >
+              <History className="w-3.5 h-3.5 text-[#D41514]" />
+              <span>Past History</span>
+              {recentHistoryDays.length > 0 && (
+                <span className="text-[#8E8D8C] tabular-nums">({recentHistoryDays.length})</span>
+              )}
+            </button>
+          </div>
         </div>
       </SpecularGlassCard>
 

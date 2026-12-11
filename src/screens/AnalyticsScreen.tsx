@@ -1,16 +1,26 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { UserProfile, MealItem } from '../types';
 import { summarizeMeals } from '../utils/nutrition';
 import { formatLocalDateKey } from '../utils/date';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
-import { BarChart2, Award, Flame } from 'lucide-react';
+import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
+import { MealPhotoGallery } from '../components/MealPhotoGallery';
+import { BarChart2, Award, Flame, LayoutGrid, List } from 'lucide-react';
 
 interface AnalyticsScreenProps {
   profile: UserProfile;
   meals: MealItem[];
+  onOpenApiKeyModal?: (reason?: string) => void;
+  onSelectDate?: (dateKey: string) => void;
 }
 
-export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({ profile, meals }) => {
+export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
+  profile,
+  meals,
+  onOpenApiKeyModal,
+  onSelectDate,
+}) => {
+  const [historyView, setHistoryView] = useState<'list' | 'gallery'>('gallery');
   const today = new Date();
   const pastDays = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(today);
@@ -33,15 +43,20 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({ profile, meals
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-3xl mx-auto space-y-6">
       {/* Sticky Hyper-Liquid Glass Header */}
       <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
-        <div>
-          <div className="flex items-baseline gap-1.5 text-xs leading-tight">
-            <span className="font-extrabold tracking-tight">
-              <span className="text-[#CDCBCA]">Diet</span>{' '}
-              <span className="text-[#D41514]">Paglu</span>
-            </span>
-            <span className="text-[11px] text-[#8E8D8C]">· Track Every Bite</span>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-1.5 text-xs leading-tight">
+              <span className="font-extrabold tracking-tight">
+                <span className="text-[#CDCBCA]">Diet</span>{' '}
+                <span className="text-[#D41514]">Paglu</span>
+              </span>
+              <span className="text-[11px] text-[#8E8D8C]">· Track Every Bite</span>
+            </div>
+            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5 truncate">
+              Analytics &amp; History
+            </h1>
           </div>
-          <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5">Analytics & History</h1>
+          {onOpenApiKeyModal && <ApiKeyStatusPill onClick={() => onOpenApiKeyModal()} />}
         </div>
       </SpecularGlassCard>
 
@@ -129,15 +144,55 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({ profile, meals
         </div>
       </SpecularGlassCard>
 
-      {/* History Log List */}
-      <div className="space-y-3">
-        <h2 className="text-sm font-semibold text-[#8E8D8C]">Recent Activity</h2>
-        {meals.length === 0 ? (
+      {/* Meal History & Photo Gallery Section */}
+      <div className="space-y-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[#CDCBCA]">Meal History</h2>
+            <p className="text-xs text-[#8E8D8C] tabular-nums">
+              {meals.length} {meals.length === 1 ? 'meal' : 'meals'} recorded
+            </p>
+          </div>
+          <div className="glass-well p-1 rounded-xl flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setHistoryView('gallery')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                historyView === 'gallery'
+                  ? 'glass-btn-crimson'
+                  : 'text-[#8E8D8C] hover:text-[#CDCBCA]'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Photo Gallery</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryView('list')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                historyView === 'list'
+                  ? 'glass-btn-crimson'
+                  : 'text-[#8E8D8C] hover:text-[#CDCBCA]'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>List</span>
+            </button>
+          </div>
+        </div>
+
+        {historyView === 'gallery' ? (
+          <MealPhotoGallery
+            meals={meals}
+            onSelectDate={onSelectDate}
+            columnsClassName="grid-cols-2 sm:grid-cols-3 md:grid-cols-4"
+          />
+        ) : meals.length === 0 ? (
           <SpecularGlassCard variant="subcard" className="rounded-2xl p-6 text-center text-[#8E8D8C] text-xs">
             No logged meals yet. Start scanning your food with AI!
           </SpecularGlassCard>
         ) : (
-          meals.slice(0, 10).map((meal) => (
+          meals.slice(0, 15).map((meal) => (
             <SpecularGlassCard key={meal.id} variant="subcard" className="rounded-2xl p-4">
               <div className="flex items-center justify-between gap-3">
                 {meal.imageUrl && (
