@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { FoodAnalysisResult, IngredientItem, MealCategory, MealItem, SavedMealPreset } from '../types';
-import { analyzeFoodImage, refineFoodAnalysis } from '../services/api';
+import { analyzeFoodImage, isGeminiKeyMissingError, refineFoodAnalysis } from '../services/api';
+import { useGeminiApiKeyStatus } from '../utils/geminiKey';
 import {
   buildIngredientItem,
   scaleIngredientByQuantity,
@@ -22,6 +23,8 @@ import {
   Loader2,
   Wand2,
   Bookmark,
+  KeyRound,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 interface ScanModalProps {
@@ -29,6 +32,8 @@ interface ScanModalProps {
   onClose: () => void;
   onSaveMeal: (meal: Omit<MealItem, 'id' | 'timestamp'>) => void;
   onSavePreset?: (preset: Omit<SavedMealPreset, 'id' | 'createdAt'>) => void;
+  onOpenApiKeyModal?: () => void;
+  onUseManualMacros?: () => void;
   initialTextQuery?: string | null;
   targetDate?: string;
 }
@@ -38,9 +43,12 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   onClose,
   onSaveMeal,
   onSavePreset,
+  onOpenApiKeyModal,
+  onUseManualMacros,
   initialTextQuery,
   targetDate,
 }) => {
+  const { hasKey: hasCustomApiKey } = useGeminiApiKeyStatus();
   const [mode, setMode] = useState<'options' | 'camera' | 'upload' | 'text' | 'result'>('options');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
@@ -49,6 +57,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   const [refining, setRefining] = useState(false);
   const [refinementNote, setRefinementNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [missingKeyPrompt, setMissingKeyPrompt] = useState(false);
   const [analysisResult, setAnalysisResult] = useState<FoodAnalysisResult | null>(null);
   const [mealCategory, setMealCategory] = useState<MealCategory>('Lunch');
   const [presetSaved, setPresetSaved] = useState(false);
@@ -78,6 +87,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setRefinementNote('');
       setAnalysisResult(null);
       setError(null);
+      setMissingKeyPrompt(false);
       setPresetSaved(false);
       setWeightDrafts({});
       stopCamera();
@@ -91,6 +101,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       runTextAnalysis(trimmed);
     }
   }, [isOpen, initialTextQuery]);
+
+  useEffect(() => {
+    if (hasCustomApiKey && missingKeyPrompt) {
+      setMissingKeyPrompt(false);
+      setError(null);
+    }
+  }, [hasCustomApiKey, missingKeyPrompt]);
 
   const normalizeResultState = (raw: FoodAnalysisResult): FoodAnalysisResult => {
     const normalizedItems = (raw.ingredientItems || []).map((item) => buildIngredientItem(item));
@@ -190,11 +207,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   const processImage = async (base64Img: string) => {
     setLoading(true);
     setError(null);
+    setMissingKeyPrompt(false);
     try {
       const result = await analyzeFoodImage(base64Img);
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
+      setMissingKeyPrompt(isGeminiKeyMissingError(err));
       setError(err?.message || 'Failed to analyze food.');
       setMode('options');
     } finally {
@@ -206,11 +225,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
     if (!query.trim()) return;
     setLoading(true);
     setError(null);
+    setMissingKeyPrompt(false);
     try {
       const result = await analyzeFoodImage(undefined, query);
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
+      setMissingKeyPrompt(isGeminiKeyMissingError(err));
       setError(err?.message || 'Failed to analyze food text.');
       setMode('text');
     } finally {
@@ -294,6 +315,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
     setRefining(true);
     setError(null);
+    setMissingKeyPrompt(false);
     try {
       const refined = await refineFoodAnalysis(
         analysisResult,
@@ -304,6 +326,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(refined));
       setRefinementNote('');
     } catch (err: any) {
+      setMissingKeyPrompt(isGeminiKeyMissingError(err));
       setError(err?.message || 'Could not refine meal with your note.');
     } finally {
       setRefining(false);
@@ -420,11 +443,37 @@ export const ScanModal: React.FC<ScanModalProps> = ({
             </div>
           )}
 
-          {/* Error Banner */}
+          {/* Error / Missing Gemini Key Liquid Glass Prompt */}
           {error && !loading && (
-            <div className="mx-5 sm:mx-6 mt-5 p-4 bg-[#D41514]/15 border border-[#D41514]/45 rounded-2xl flex items-start gap-3 text-[#E63946] text-sm">
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-              <span className="text-xs sm:text-sm leading-relaxed">{error}</span>
+            <div className="mx-5 sm:mx-6 mt-5 glass-subcard p-4 bg-[#D41514]/12 border border-[#D41514]/45 rounded-2xl space-y-3">
+              <div className="relative z-10 flex items-start gap-2.5 text-[#CDCBCA] text-xs sm:text-sm">
+                <AlertCircle className="w-5 h-5 text-[#D41514] shrink-0 mt-0.5" />
+                <span className="leading-relaxed font-medium">{error}</span>
+              </div>
+              {missingKeyPrompt && (
+                <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {onOpenApiKeyModal && (
+                    <button
+                      type="button"
+                      onClick={onOpenApiKeyModal}
+                      className="glass-btn-crimson py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>Add Gemini API Key</span>
+                    </button>
+                  )}
+                  {onUseManualMacros && (
+                    <button
+                      type="button"
+                      onClick={onUseManualMacros}
+                      className="glass-btn-silver py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#D41514]" />
+                      <span>Use Manual Macros</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

@@ -1,23 +1,29 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { UserProfile, MealItem } from '../types';
-import { fetchNutritionInsights } from '../services/api';
+import { fetchNutritionInsights, isGeminiKeyMissingError } from '../services/api';
+import { useGeminiApiKeyStatus } from '../utils/geminiKey';
 import { getTodayDateKey } from '../utils/date';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
 import { BrandLogo } from '../components/BrandLogo';
-import { Sparkles, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
+import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
+import { Sparkles, RefreshCw, CheckCircle, AlertCircle, KeyRound } from 'lucide-react';
 
 interface InsightsScreenProps {
   profile: UserProfile;
   meals: MealItem[];
+  onOpenApiKeyModal: () => void;
 }
 
 export const InsightsScreen: React.FC<InsightsScreenProps> = ({
   profile,
   meals,
+  onOpenApiKeyModal,
 }) => {
+  const { apiKey } = useGeminiApiKeyStatus();
   const [tips, setTips] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [missingKey, setMissingKey] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const loadInsights = useCallback(async () => {
@@ -29,6 +35,7 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({
 
     setLoading(true);
     setError(null);
+    setMissingKey(false);
     try {
       const todayStr = getTodayDateKey();
       const todayMeals = meals.filter((m) => m.date === todayStr);
@@ -38,13 +45,14 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({
       }
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) return;
+      setMissingKey(isGeminiKeyMissingError(err));
       setError(err?.message || 'Unable to load nutrition insights right now.');
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
       }
     }
-  }, [meals, profile]);
+  }, [meals, profile, apiKey]);
 
   useEffect(() => {
     loadInsights();
@@ -57,15 +65,13 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-2xl mx-auto space-y-6">
       {/* Sticky Hyper-Liquid Glass Header */}
       <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2 leading-tight">
               <BrandLogo size="sm" showTagline={false} />
-              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#CDCBCA]/55 truncate">
-                · PRECISION MACRO HUD
-              </span>
+              <ApiKeyStatusPill onClick={onOpenApiKeyModal} />
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5 truncate">
+            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-1 truncate">
               Smart Insights &amp; Tips
             </h1>
           </div>
@@ -84,18 +90,30 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({
       </SpecularGlassCard>
 
       {error && (
-        <div className="p-4 bg-[#D41514]/15 border border-[#D41514]/45 rounded-2xl flex items-center justify-between gap-3 text-[#E63946] text-xs">
-          <div className="flex items-start gap-2.5">
+        <div className="p-4 bg-[#D41514]/15 border border-[#D41514]/45 rounded-2xl space-y-3 text-xs">
+          <div className="flex items-start gap-2.5 text-[#E63946]">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span className="leading-relaxed">{error}</span>
           </div>
-          <button
-            type="button"
-            onClick={loadInsights}
-            className="glass-btn-silver px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0"
-          >
-            Retry
-          </button>
+          <div className="flex items-center gap-2">
+            {missingKey && (
+              <button
+                type="button"
+                onClick={onOpenApiKeyModal}
+                className="glass-btn-crimson px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Add Gemini API Key</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={loadInsights}
+              className="glass-btn-silver px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0"
+            >
+              Retry
+            </button>
+          </div>
         </div>
       )}
 

@@ -19,7 +19,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 function handleApiError(res: express.Response, err: unknown, fallbackMessage: string) {
   if (err instanceof GeminiServerError) {
-    res.status(err.status).json({ error: err.message });
+    res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     return;
   }
   const message = err instanceof Error ? err.message : fallbackMessage;

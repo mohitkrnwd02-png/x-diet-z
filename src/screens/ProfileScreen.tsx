@@ -11,6 +11,8 @@ import {
 } from '../utils/storage';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
 import { BrandLogo } from '../components/BrandLogo';
+import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
+import { GeminiApiKeyPanel } from '../components/GeminiApiKeyPanel';
 import {
   RotateCcw,
   Check,
@@ -35,6 +37,7 @@ interface ProfileScreenProps {
   onResetOnboarding: () => void;
   onOpenEditTargets: () => void;
   onDataRestored: () => void;
+  onOpenApiKeyModal: () => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -48,6 +51,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onResetOnboarding,
   onOpenEditTargets,
   onDataRestored,
+  onOpenApiKeyModal,
 }) => {
   const [formData, setFormData] = useState<UserProfile>(profile);
   const [saved, setSaved] = useState(false);
@@ -198,19 +202,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-2xl mx-auto space-y-6">
       {/* Sticky Hyper-Liquid Glass Header */}
       <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2 leading-tight">
               <BrandLogo size="sm" showTagline={false} />
-              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#CDCBCA]/55 truncate">
-                · PRECISION MACRO HUD
-              </span>
+              <ApiKeyStatusPill onClick={onOpenApiKeyModal} />
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5 truncate">
+            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-1 truncate">
               Your Profile &amp; Goals
             </h1>
           </div>
-          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+          <div className="flex items-center gap-2 shrink-0 justify-end">
             <button
               type="button"
               onClick={onOpenEditTargets}
@@ -578,6 +580,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </button>
           </div>
         </div>
+      </SpecularGlassCard>
+
+      {/* Gemini AI API Key Card */}
+      <SpecularGlassCard className="rounded-3xl p-6">
+        <GeminiApiKeyPanel variant="card" />
       </SpecularGlassCard>
 
       {/* App Settings */}

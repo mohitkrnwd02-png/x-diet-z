@@ -48,10 +48,11 @@ import { ScanModal } from './components/ScanModal';
 import { QuickAddModal } from './components/QuickAddModal';
 import { EditTargetsModal } from './components/EditTargetsModal';
 import { PastHistoryModal } from './components/PastHistoryModal';
+import { ApiKeyModal } from './components/ApiKeyModal';
 import { HydrationPromptBanner } from './components/HydrationPromptBanner';
 import { useGlobalDepthCascade } from './utils/depthCascade';
 
-type OverlayId = 'scan' | 'quickAdd' | 'editTargets' | 'history';
+type OverlayId = 'scan' | 'quickAdd' | 'editTargets' | 'history' | 'apiKey';
 
 export default function App() {
   useGlobalDepthCascade();
@@ -79,8 +80,10 @@ export default function App() {
   const [quickTextQuery, setQuickTextQuery] = useState<string | null>(null);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddMode, setQuickAddMode] = useState<'meal' | 'preset'>('meal');
+  const [quickAddInitialEntryMode, setQuickAddInitialEntryMode] = useState<'ai' | 'manual'>('ai');
   const [isEditTargetsOpen, setIsEditTargetsOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
 
   // History API synchronization refs (modals take priority over tabs)
   const currentTabRef = useRef<string>(currentTab);
@@ -148,6 +151,9 @@ export default function App() {
         break;
       case 'history':
         setIsHistoryOpen(false);
+        break;
+      case 'apiKey':
+        setIsApiKeyModalOpen(false);
         break;
     }
   }, []);
@@ -296,12 +302,14 @@ export default function App() {
 
   const openQuickAddModal = useCallback(() => {
     setQuickAddMode('meal');
+    setQuickAddInitialEntryMode('ai');
     setIsQuickAddOpen(true);
     pushOverlayHistory('quickAdd', 'quickAdd');
   }, [pushOverlayHistory]);
 
   const openCreatePresetModal = useCallback(() => {
     setQuickAddMode('preset');
+    setQuickAddInitialEntryMode('ai');
     setIsQuickAddOpen(true);
     pushOverlayHistory('quickAdd', 'createPreset');
   }, [pushOverlayHistory]);
@@ -314,6 +322,31 @@ export default function App() {
   const openHistoryModal = useCallback(() => {
     setIsHistoryOpen(true);
     pushOverlayHistory('history', 'history');
+  }, [pushOverlayHistory]);
+
+  const openApiKeyModal = useCallback(() => {
+    setIsApiKeyModalOpen(true);
+    pushOverlayHistory('apiKey', 'apiKey');
+  }, [pushOverlayHistory]);
+
+  const handleSwitchScanToManualMacros = useCallback(() => {
+    const idx = overlayStackRef.current.lastIndexOf('scan');
+    if (idx !== -1) {
+      overlayStackRef.current[idx] = 'quickAdd';
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(
+          { modal: 'quickAdd', overlay: true, overlayId: 'quickAdd', tab: currentTabRef.current },
+          ''
+        );
+      }
+    } else {
+      pushOverlayHistory('quickAdd', 'quickAdd');
+    }
+    setIsScanOpen(false);
+    setQuickTextQuery(null);
+    setQuickAddMode('meal');
+    setQuickAddInitialEntryMode('manual');
+    setIsQuickAddOpen(true);
   }, [pushOverlayHistory]);
 
   const reloadAllStateForProfile = useCallback((targetProfileId: string) => {
@@ -758,12 +791,14 @@ export default function App() {
             onOpenEditTargets={openEditTargetsModal}
             onOpenRecipeBuilder={() => navigateToTab('recipes')}
             onOpenHistory={openHistoryModal}
+            onOpenApiKeyModal={openApiKeyModal}
           />
         )}
         {currentTab === 'insights' && (
           <InsightsScreen
             profile={profile}
             meals={allMeals}
+            onOpenApiKeyModal={openApiKeyModal}
           />
         )}
         {currentTab === 'analytics' && (
@@ -774,6 +809,7 @@ export default function App() {
               setSelectedDate(dateKey);
               navigateToTab('home');
             }}
+            onOpenApiKeyModal={openApiKeyModal}
           />
         )}
         {currentTab === 'profile' && (
@@ -788,6 +824,7 @@ export default function App() {
             onResetOnboarding={handleResetOnboarding}
             onOpenEditTargets={openEditTargetsModal}
             onDataRestored={handleDataRestored}
+            onOpenApiKeyModal={openApiKeyModal}
           />
         )}
         {currentTab === 'recipes' && (
@@ -835,6 +872,8 @@ export default function App() {
         onClose={() => closeOverlayWithHistorySync('scan')}
         onSaveMeal={handleSaveMeal}
         onSavePreset={handleSavePreset}
+        onOpenApiKeyModal={openApiKeyModal}
+        onUseManualMacros={handleSwitchScanToManualMacros}
         initialTextQuery={quickTextQuery}
         targetDate={selectedDate}
       />
@@ -844,8 +883,10 @@ export default function App() {
         onClose={() => closeOverlayWithHistorySync('quickAdd')}
         onAddMeal={handleSaveMeal}
         onSavePreset={handleSavePreset}
+        onOpenApiKeyModal={openApiKeyModal}
         targetDate={selectedDate}
         mode={quickAddMode}
+        initialEntryMode={quickAddInitialEntryMode}
       />
 
       <EditTargetsModal
@@ -866,6 +907,11 @@ export default function App() {
           setSelectedDate(dateKey);
           navigateToTab('home');
         }}
+      />
+
+      <ApiKeyModal
+        isOpen={isApiKeyModalOpen}
+        onClose={() => closeOverlayWithHistorySync('apiKey')}
       />
     </div>
   );

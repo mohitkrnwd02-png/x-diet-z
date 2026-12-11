@@ -19,6 +19,7 @@ import { WeightLogCard } from '../components/WeightLogCard';
 import { WaterTrackerCard } from '../components/WaterTrackerCard';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
 import { BrandLogo } from '../components/BrandLogo';
+import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
 import { FoodVisualBadge } from '../components/FoodVisualBadge';
 import { LaserScanPlateIllustration } from '../components/LaserScanPlateIllustration';
 import {
@@ -70,6 +71,7 @@ interface HomeScreenProps {
   onOpenEditTargets: () => void;
   onOpenRecipeBuilder: () => void;
   onOpenHistory: () => void;
+  onOpenApiKeyModal: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -101,6 +103,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenEditTargets,
   onOpenRecipeBuilder,
   onOpenHistory,
+  onOpenApiKeyModal,
 }) => {
   const [expandedMealId, setExpandedMealId] = useState<string | null>(null);
   const [quickTextInput, setQuickTextInput] = useState('');
@@ -227,11 +230,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-3xl lg:max-w-5xl mx-auto space-y-6">
       {/* Sticky Hyper-Liquid Glass Top Header */}
       <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0">
-            <h1 className="leading-tight">
-              <BrandLogo size="md" showTagline={false} />
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="leading-tight shrink-0">
+                <BrandLogo size="md" showTagline={false} />
+              </h1>
+              <ApiKeyStatusPill onClick={onOpenApiKeyModal} />
+            </div>
             <p className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#CDCBCA]/55 leading-tight truncate mt-1.5">
               <span>PRECISION MACRO HUD</span>
               <span aria-hidden="true"> · </span>
@@ -245,14 +251,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+          <div className="flex items-center gap-2 shrink-0 justify-end">
             <button
               type="button"
               onClick={onOpenHistory}
-              className="glass-btn-silver px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
+              className="glass-btn-silver px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
             >
               <History className="w-3.5 h-3.5 text-[#D41514]" />
-              <span>Past History</span>
+              <span className="hidden sm:inline">Past History</span>
+              <span className="sm:hidden">History</span>
               {recentHistoryDays.length > 0 && (
                 <span className="text-[#8E8D8C] tabular-nums">({recentHistoryDays.length})</span>
               )}

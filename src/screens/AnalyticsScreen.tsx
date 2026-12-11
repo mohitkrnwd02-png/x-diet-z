@@ -5,6 +5,7 @@ import { formatLocalDateKey } from '../utils/date';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
 import { MealPhotoGallery } from '../components/MealPhotoGallery';
 import { BrandLogo } from '../components/BrandLogo';
+import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
 import { FoodVisualBadge } from '../components/FoodVisualBadge';
 import { BarChart2, Award, Flame, LayoutGrid, List } from 'lucide-react';
 
@@ -12,12 +13,14 @@ interface AnalyticsScreenProps {
   profile: UserProfile;
   meals: MealItem[];
   onSelectDate?: (dateKey: string) => void;
+  onOpenApiKeyModal: () => void;
 }
 
 export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
   profile,
   meals,
   onSelectDate,
+  onOpenApiKeyModal,
 }) => {
   const [historyView, setHistoryView] = useState<'list' | 'gallery'>('gallery');
   const today = new Date();
@@ -42,15 +45,13 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-3xl mx-auto space-y-6">
       {/* Sticky Hyper-Liquid Glass Header */}
       <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2 leading-tight">
               <BrandLogo size="sm" showTagline={false} />
-              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#CDCBCA]/55 truncate">
-                · PRECISION MACRO HUD
-              </span>
+              <ApiKeyStatusPill onClick={onOpenApiKeyModal} />
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5 truncate">
+            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-1 truncate">
               Analytics &amp; History
             </h1>
           </div>

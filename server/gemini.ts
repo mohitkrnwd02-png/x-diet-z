@@ -5,11 +5,13 @@ const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export class GeminiServerError extends Error {
   status: number;
+  code?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.name = 'GeminiServerError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -21,7 +23,8 @@ function getGeminiClient(): GoogleGenAI {
   if (!apiKey) {
     throw new GeminiServerError(
       500,
-      'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.'
+      'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.',
+      'MISSING_GEMINI_KEY'
     );
   }
   if (!cachedClient || cachedApiKey !== apiKey) {
