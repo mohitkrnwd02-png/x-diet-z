@@ -52,6 +52,7 @@ export interface MealItem {
   imageUrl?: string;
   thumbnailDataUrl?: string;
   timestamp: string;
+  isCompleted: boolean;
 }
 
 export interface FoodAnalysisResult {

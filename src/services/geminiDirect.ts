@@ -569,10 +569,11 @@ export async function fetchNutritionInsightsDirect(
   }));
 
   const goal = String(userProfile?.goal || 'maintain');
+  const dietaryPreference = String(userProfile?.dietaryPreference || 'Balanced');
   const calorieTarget = Number(userProfile?.calorieTarget) || 2000;
   const proteinTarget = Number(userProfile?.proteinTarget) || 120;
 
-  const prompt = `Based on the user profile (Goal: ${goal}, Daily Calorie Target: ${calorieTarget} kcal, Protein Target: ${proteinTarget}g) and today's logged meals (${JSON.stringify(compactMeals)}), provide 3 concise, clinically grounded, actionable nutritional tips and feedback referencing their macro balance. Return as JSON array of strings.`;
+  const prompt = `Based on the user profile (Goal: ${goal}, Dietary Preference: ${dietaryPreference}, Daily Calorie Target: ${calorieTarget} kcal, Protein Target: ${proteinTarget}g) and today's logged meals (${JSON.stringify(compactMeals)}), provide 3 concise, clinically grounded, actionable nutritional tips and meal recommendations strictly tailored to their ${dietaryPreference} diet and macro balance. Return as JSON array of strings.`;
 
   const text = await callGeminiDirect(apiKey, [{ text: prompt }], {
     systemInstruction: CLINICAL_NUTRITIONIST_SYSTEM_INSTRUCTION,

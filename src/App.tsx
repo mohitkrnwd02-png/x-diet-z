@@ -10,31 +10,25 @@ import {
   LocalUserAccount,
 } from './types';
 import {
-  getActiveProfileId,
-  setActiveProfileId,
-  getLocalUserAccounts,
-  createLocalUserAccount,
-  deleteLocalUserAccount,
-  getStoredProfile,
-  saveStoredProfile,
-  getStoredMealsByDate,
-  saveStoredMealsByDate,
+  defaultHydrationReminders,
+  getBootStateForActiveUser,
+  getOrInitMetaSnapshot,
+  hydrateUserDataset,
+  requestPersistentStorage,
+  saveUserProfileMetaAndIdb,
+  setUserOnboardingStatus,
+  saveUserMealsByDate,
+  saveUserPresets,
+  saveUserRecipes,
+  saveUserWeightLogs,
+  saveUserWaterLogs,
+  saveUserHydrationReminders,
+  switchActiveUserIdInMeta,
+  createIsolatedUserProfile,
+  deleteIsolatedUserProfile,
+  resetAllLocalAppData,
   flattenMealsByDate,
-  getStoredPresets,
-  saveStoredPresets,
-  getStoredRecipes,
-  saveStoredRecipes,
-  getStoredWeightLogs,
-  saveStoredWeightLogs,
-  getStoredWaterLogs,
-  saveStoredWaterLogs,
-  getStoredHydrationReminders,
-  saveStoredHydrationReminders,
-  getIsOnboardingComplete,
-  setOnboardingComplete,
-  hydrateMissingLocalStorageFromIndexedDB,
-} from './utils/storage';
-import { requestDurablePersistence } from './utils/indexedDbMirror';
+} from './utils/persistentStore';
 import { getTodayDateKey } from './utils/date';
 import { applyCalorieAdjustment, calculateAtwaterCalories, round1 } from './utils/nutrition';
 import { OnboardingScreen } from './screens/OnboardingScreen';
@@ -57,18 +51,24 @@ type OverlayId = 'scan' | 'quickAdd' | 'editTargets' | 'history' | 'apiKey';
 export default function App() {
   useGlobalDepthCascade();
 
-  // Lazy synchronous initializers read from localStorage BEFORE first render (zero reset guarantee)
-  const [accounts, setAccounts] = useState<LocalUserAccount[]>(() => getLocalUserAccounts());
-  const [activeProfileId, setActiveProfileIdState] = useState<string>(() => getActiveProfileId());
-  const [onboardingComplete, setOnboardingDone] = useState<boolean>(() => getIsOnboardingComplete());
-  const [profile, setProfile] = useState<UserProfile>(() => getStoredProfile());
-  const [mealsByDate, setMealsByDate] = useState<MealsByDate>(() => getStoredMealsByDate());
-  const [presets, setPresets] = useState<SavedMealPreset[]>(() => getStoredPresets());
-  const [recipes, setRecipes] = useState<SavedRecipe[]>(() => getStoredRecipes());
-  const [weightLogs, setWeightLogs] = useState<WeightEntry[]>(() => getStoredWeightLogs());
-  const [waterLogs, setWaterLogs] = useState<Record<string, number>>(() => getStoredWaterLogs());
-  const [hydrationReminders, setHydrationReminders] = useState<HydrationReminderSettings>(() =>
-    getStoredHydrationReminders()
+  // Synchronous meta boot state (`x_diet_z_meta_v1`) prevents onboarding flash on reload;
+  // IndexedDB (`x_diet_z_db`) hydrates full meal logs, presets, thumbnails & metrics asynchronously.
+  const [initialBoot] = useState(() => getBootStateForActiveUser());
+  const [isHydrated, setIsHydrated] = useState(false);
+  const hydratedUserIdRef = useRef<string | null>(null);
+  const hydrationSeqRef = useRef<number>(0);
+
+  const [accounts, setAccounts] = useState<LocalUserAccount[]>(() => initialBoot.accounts);
+  const [activeProfileId, setActiveProfileIdState] = useState<string>(() => initialBoot.activeUserId);
+  const [onboardingComplete, setOnboardingDone] = useState<boolean>(() => initialBoot.onboardingComplete);
+  const [profile, setProfile] = useState<UserProfile>(() => initialBoot.profile);
+  const [mealsByDate, setMealsByDate] = useState<MealsByDate>(() => ({}));
+  const [presets, setPresets] = useState<SavedMealPreset[]>(() => []);
+  const [recipes, setRecipes] = useState<SavedRecipe[]>(() => []);
+  const [weightLogs, setWeightLogs] = useState<WeightEntry[]>(() => []);
+  const [waterLogs, setWaterLogs] = useState<Record<string, number>>(() => ({}));
+  const [hydrationReminders, setHydrationReminders] = useState<HydrationReminderSettings>(
+    () => ({ ...defaultHydrationReminders })
   );
 
   const [todayKey, setTodayKey] = useState<string>(() => getTodayDateKey());
@@ -349,32 +349,35 @@ export default function App() {
     setIsQuickAddOpen(true);
   }, [pushOverlayHistory]);
 
-  const reloadAllStateForProfile = useCallback((targetProfileId: string) => {
-    setAccounts(getLocalUserAccounts());
-    setActiveProfileIdState(targetProfileId);
-    setOnboardingDone(getIsOnboardingComplete(targetProfileId));
-    setProfile(getStoredProfile(targetProfileId));
-    setMealsByDate(getStoredMealsByDate(targetProfileId));
-    setPresets(getStoredPresets(targetProfileId));
-    setRecipes(getStoredRecipes(targetProfileId));
-    setWeightLogs(getStoredWeightLogs(targetProfileId));
-    setWaterLogs(getStoredWaterLogs(targetProfileId));
-    setHydrationReminders(getStoredHydrationReminders(targetProfileId));
-    const freshToday = getTodayDateKey();
-    setTodayKey(freshToday);
-    setSelectedDate(freshToday);
+  const hydrateUserById = useCallback(async (targetUserId: string) => {
+    const reqSeq = ++hydrationSeqRef.current;
+    hydratedUserIdRef.current = null;
+    setIsHydrated(false);
+
+    const dataset = await hydrateUserDataset(targetUserId);
+    if (reqSeq !== hydrationSeqRef.current) return;
+
+    const latestMeta = getOrInitMetaSnapshot();
+    setAccounts(latestMeta.accounts);
+    setActiveProfileIdState(dataset.userId);
+    setProfile(dataset.profile);
+    setMealsByDate(dataset.mealsByDate);
+    setPresets(dataset.presets);
+    setRecipes(dataset.recipes);
+    setWeightLogs(dataset.weightLogs);
+    setWaterLogs(dataset.waterLogs);
+    setHydrationReminders(dataset.hydrationReminders);
+    setOnboardingDone(dataset.onboardingCompleted);
+
+    hydratedUserIdRef.current = dataset.userId;
+    setIsHydrated(true);
   }, []);
 
-  // Request durable browser storage & reconcile IndexedDB mirror on boot
+  // Request durable browser storage & hydrate active user dataset from IndexedDB (`x_diet_z_db`)
   useEffect(() => {
-    void requestDurablePersistence();
-    void hydrateMissingLocalStorageFromIndexedDB().then((recovered) => {
-      if (recovered) {
-        const currentId = getActiveProfileId();
-        reloadAllStateForProfile(currentId);
-      }
-    });
-  }, [reloadAllStateForProfile]);
+    void requestPersistentStorage();
+    void hydrateUserById(initialBoot.activeUserId);
+  }, [hydrateUserById, initialBoot.activeUserId]);
 
   // Detect midnight / new calendar day rollover cleanly without overwriting past logs or targets
   useEffect(() => {
@@ -397,34 +400,41 @@ export default function App() {
     };
   }, []);
 
-  // Sync state to profile-scoped localStorage + IndexedDB mirror
+  // CRITICAL HYDRATION GUARD: Only write to IndexedDB / localStorage mirror AFTER hydration settles
   useEffect(() => {
-    saveStoredProfile(profile, activeProfileId);
-  }, [profile, activeProfileId]);
+    if (!isHydrated || hydratedUserIdRef.current !== activeProfileId) return;
+    saveUserProfileMetaAndIdb(activeProfileId, profile, onboardingComplete);
+  }, [isHydrated, profile, onboardingComplete, activeProfileId]);
 
   useEffect(() => {
-    saveStoredMealsByDate(mealsByDate, activeProfileId);
-  }, [mealsByDate, activeProfileId]);
+    if (!isHydrated || hydratedUserIdRef.current !== activeProfileId) return;
+    void saveUserMealsByDate(activeProfileId, mealsByDate);
+  }, [isHydrated, mealsByDate, activeProfileId]);
 
   useEffect(() => {
-    saveStoredPresets(presets, activeProfileId);
-  }, [presets, activeProfileId]);
+    if (!isHydrated || hydratedUserIdRef.current !== activeProfileId) return;
+    void saveUserPresets(activeProfileId, presets);
+  }, [isHydrated, presets, activeProfileId]);
 
   useEffect(() => {
-    saveStoredRecipes(recipes, activeProfileId);
-  }, [recipes, activeProfileId]);
+    if (!isHydrated || hydratedUserIdRef.current !== activeProfileId) return;
+    void saveUserRecipes(activeProfileId, recipes);
+  }, [isHydrated, recipes, activeProfileId]);
 
   useEffect(() => {
-    saveStoredWeightLogs(weightLogs, activeProfileId);
-  }, [weightLogs, activeProfileId]);
+    if (!isHydrated || hydratedUserIdRef.current !== activeProfileId) return;
+    void saveUserWeightLogs(activeProfileId, weightLogs);
+  }, [isHydrated, weightLogs, activeProfileId]);
 
   useEffect(() => {
-    saveStoredWaterLogs(waterLogs, activeProfileId);
-  }, [waterLogs, activeProfileId]);
+    if (!isHydrated || hydratedUserIdRef.current !== activeProfileId) return;
+    void saveUserWaterLogs(activeProfileId, waterLogs);
+  }, [isHydrated, waterLogs, activeProfileId]);
 
   useEffect(() => {
-    saveStoredHydrationReminders(hydrationReminders, activeProfileId);
-  }, [hydrationReminders, activeProfileId]);
+    if (!isHydrated || hydratedUserIdRef.current !== activeProfileId) return;
+    void saveUserHydrationReminders(activeProfileId, hydrationReminders);
+  }, [isHydrated, hydrationReminders, activeProfileId]);
 
   const allMeals = useMemo(() => flattenMealsByDate(mealsByDate), [mealsByDate]);
   const todayWaterConsumed = waterLogs[todayKey] !== undefined ? waterLogs[todayKey] : 0;
@@ -534,42 +544,81 @@ export default function App() {
 
   const handleCompleteOnboarding = (newProfile: UserProfile) => {
     setProfile(newProfile);
-    setOnboardingComplete(true, activeProfileId);
+    setUserOnboardingStatus(activeProfileId, true, newProfile);
+    setAccounts(getOrInitMetaSnapshot().accounts);
     setOnboardingDone(true);
 
     // Seed initial weight check-in if none exist yet
     if (weightLogs.length === 0 && newProfile.weight > 0) {
-      setWeightLogs([{ id: `wt_${Date.now()}`, date: todayKey, weightKg: newProfile.weight }]);
+      const seededWeights = [{ id: `wt_${Date.now()}`, date: todayKey, weightKg: newProfile.weight }];
+      setWeightLogs(seededWeights);
+      void saveUserWeightLogs(activeProfileId, seededWeights);
     }
   };
 
   const handleResetOnboarding = () => {
     navigateToTab('home');
-    setOnboardingComplete(false, activeProfileId);
+    setUserOnboardingStatus(activeProfileId, false, profile);
     setOnboardingDone(false);
   };
 
-  const handleDataRestored = () => {
-    const restoredActiveId = getActiveProfileId();
-    reloadAllStateForProfile(restoredActiveId);
+  const handleDataRestored = async (restoredActiveId: string) => {
+    await hydrateUserById(restoredActiveId);
+    const freshToday = getTodayDateKey();
+    setTodayKey(freshToday);
+    setSelectedDate(freshToday);
   };
 
-  const handleSwitchProfile = (nextProfileId: string) => {
-    setActiveProfileId(nextProfileId);
-    reloadAllStateForProfile(nextProfileId);
+  const handleSwitchProfile = async (nextProfileId: string) => {
+    switchActiveUserIdInMeta(nextProfileId);
+    await hydrateUserById(nextProfileId);
+    const freshToday = getTodayDateKey();
+    setTodayKey(freshToday);
+    setSelectedDate(freshToday);
   };
 
-  const handleCreateProfile = (name: string) => {
-    const created = createLocalUserAccount(name);
-    setActiveProfileId(created.id);
-    reloadAllStateForProfile(created.id);
+  const handleCreateProfile = async (name: string) => {
+    hydratedUserIdRef.current = null;
+    setIsHydrated(false);
+    const { account, accounts: nextAccounts } = await createIsolatedUserProfile(name);
+    setAccounts(nextAccounts);
+    await hydrateUserById(account.id);
+    const freshToday = getTodayDateKey();
+    setTodayKey(freshToday);
+    setSelectedDate(freshToday);
   };
 
-  const handleDeleteProfile = (profileIdToDelete: string) => {
-    if (deleteLocalUserAccount(profileIdToDelete)) {
-      const nextActive = getActiveProfileId();
-      reloadAllStateForProfile(nextActive);
+  const handleDeleteProfile = async (profileIdToDelete: string) => {
+    hydratedUserIdRef.current = null;
+    setIsHydrated(false);
+    const result = await deleteIsolatedUserProfile(profileIdToDelete);
+    if (result.deleted) {
+      setAccounts(result.accounts);
+      await hydrateUserById(result.nextActiveUserId);
+    } else {
+      hydratedUserIdRef.current = activeProfileId;
+      setIsHydrated(true);
     }
+  };
+
+  const handleResetAllData = async () => {
+    hydratedUserIdRef.current = null;
+    setIsHydrated(false);
+    overlayStackRef.current = [];
+    tabEntryPushedRef.current = false;
+    setIsScanOpen(false);
+    setQuickTextQuery(null);
+    setIsQuickAddOpen(false);
+    setIsEditTargetsOpen(false);
+    setIsHistoryOpen(false);
+    setIsApiKeyModalOpen(false);
+    setCurrentTab('home');
+
+    const freshUserId = await resetAllLocalAppData();
+    await hydrateUserById(freshUserId);
+    const freshToday = getTodayDateKey();
+    setTodayKey(freshToday);
+    setSelectedDate(freshToday);
   };
 
   const handleUpdateWaterForDate = (date: string, nextMl: number) => {
@@ -605,6 +654,7 @@ export default function App() {
       carbs,
       fats,
       calories,
+      isCompleted: mealData.isCompleted === true,
       id: Math.random().toString(36).substring(2, 9),
       timestamp: new Date().toISOString(),
     };
@@ -613,6 +663,19 @@ export default function App() {
       ...prev,
       [dateKey]: [newMeal, ...(prev[dateKey] || [])],
     }));
+  };
+
+  const handleToggleMealComplete = (id: string, dateKey: string) => {
+    setMealsByDate((prev) => {
+      const existing = prev[dateKey];
+      if (!Array.isArray(existing)) return prev;
+      return {
+        ...prev,
+        [dateKey]: existing.map((meal) =>
+          meal.id === id ? { ...meal, isCompleted: meal.isCompleted !== true } : meal
+        ),
+      };
+    });
   };
 
   const handleDeleteMeal = (id: string, dateKey: string) => {
@@ -775,6 +838,7 @@ export default function App() {
             waterLogs={waterLogs}
             hydrationReminders={hydrationReminders}
             onDeleteMeal={handleDeleteMeal}
+            onToggleMealComplete={handleToggleMealComplete}
             onSaveMealForDate={handleSaveMeal}
             onSavePreset={handleSavePreset}
             onDeletePreset={handleDeletePreset}
@@ -818,12 +882,15 @@ export default function App() {
             setProfile={setProfile}
             accounts={accounts}
             activeProfileId={activeProfileId}
+            totalMeals={allMeals.length}
+            totalPresets={presets.length}
             onSwitchProfile={handleSwitchProfile}
             onCreateProfile={handleCreateProfile}
             onDeleteProfile={handleDeleteProfile}
             onResetOnboarding={handleResetOnboarding}
             onOpenEditTargets={openEditTargetsModal}
             onDataRestored={handleDataRestored}
+            onResetAllData={handleResetAllData}
             onOpenApiKeyModal={openApiKeyModal}
           />
         )}

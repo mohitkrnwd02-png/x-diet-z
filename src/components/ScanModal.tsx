@@ -353,6 +353,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       healthTips: analysisResult.healthTips,
       thumbnailDataUrl: thumb || undefined,
       imageUrl: thumb || undefined,
+      isCompleted: false,
     });
     onClose();
   };

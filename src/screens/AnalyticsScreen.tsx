@@ -28,7 +28,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
     const d = new Date(today);
     d.setDate(d.getDate() - (6 - i));
     const dateStr = formatLocalDateKey(d);
-    const dayMeals = meals.filter((m) => m.date === dateStr);
+    const dayMeals = meals.filter((m) => m.date === dateStr && m.isCompleted === true);
     const { calories } = summarizeMeals(dayMeals);
     const label = d.toLocaleDateString('en-US', { weekday: 'short' });
     return { dateStr, label, calories };
@@ -36,7 +36,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
 
   const maxCalories = Math.max(...pastDays.map((d) => d.calories), profile.calorieTarget, 2500);
 
-  const totalLoggedMealsCount = meals.length;
+  const totalLoggedMealsCount = meals.filter((m) => m.isCompleted === true).length;
   const activeDays = pastDays.filter((d) => d.calories > 0);
   const avgCalories =
     activeDays.length > 0 ? activeDays.reduce((acc, d) => acc + d.calories, 0) / activeDays.length : 0;

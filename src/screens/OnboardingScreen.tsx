@@ -13,6 +13,17 @@ interface OnboardingScreenProps {
 
 type GenderSelection = '' | UserProfile['gender'];
 
+const DIETARY_OPTIONS = [
+  { id: 'Balanced', label: 'Balanced' },
+  { id: 'High Protein', label: 'High Protein' },
+  { id: 'Keto', label: 'Keto' },
+  { id: 'Vegetarian', label: 'Vegetarian' },
+  { id: 'Vegan', label: 'Vegan' },
+  { id: 'Low Carb', label: 'Low Carb' },
+  { id: 'Mediterranean', label: 'Mediterranean' },
+  { id: 'Paleo', label: 'Paleo' },
+] as const;
+
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfile, onComplete }) => {
   const [step, setStep] = useState(1);
   const [profile, setProfile] = useState<UserProfile>(() => ({
@@ -242,28 +253,50 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
               <p className="text-[#8E8D8C] text-sm">Select any specific diet you follow for better AI recommendations.</p>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              {['Balanced', 'High Protein', 'Keto', 'Vegetarian', 'Vegan', 'Low Carb', 'Mediterranean', 'Paleo'].map(
-                (diet) => {
-                  const selected = profile.dietaryPreference === diet;
-                  return (
-                    <button
-                      key={diet}
-                      type="button"
-                      onClick={() => setProfile({ ...profile, dietaryPreference: diet })}
-                      className={`cascade-card p-4 rounded-2xl text-left transition-all h-24 ${
-                        selected
-                          ? 'glass-card ring-1 ring-[#D41514] shadow-[0_0_22px_rgba(212,21,20,0.32)] text-white'
-                          : 'glass-subcard text-[#CDCBCA] hover:brightness-110'
-                      }`}
-                    >
-                      <div className="relative z-[3] h-full flex flex-col justify-between">
-                        <span className="cascade-t3 text-xs font-semibold text-[#E63946]">Diet</span>
-                        <span className="cascade-t2 font-semibold text-sm">{diet}</span>
+              {DIETARY_OPTIONS.map((option) => {
+                const isSelected = profile.dietaryPreference === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setProfile({ ...profile, dietaryPreference: option.id })}
+                    className={`rounded-2xl p-4 h-24 text-left transition-all duration-200 active:scale-[0.97] ${
+                      isSelected
+                        ? 'bg-gradient-to-br from-[#D41514]/22 via-[#161012]/90 to-[#080808]/95 border-2 border-[#D41514] shadow-[0_0_24px_rgba(212,21,20,0.38)] scale-[1.01]'
+                        : 'bg-[#101014]/70 border border-[#CDCBCA]/15 hover:border-[#CDCBCA]/30'
+                    }`}
+                  >
+                    <div className="h-full flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`text-[11px] uppercase tracking-wider ${
+                            isSelected
+                              ? 'text-[#FF4D4D] font-bold'
+                              : 'text-[#CDCBCA]/55 font-semibold'
+                          }`}
+                        >
+                          {isSelected ? 'DIET · ACTIVE' : 'DIET'}
+                        </span>
+                        {isSelected ? (
+                          <span className="w-5 h-5 rounded-full bg-[#D41514] flex items-center justify-center shadow-[0_0_10px_#D41514] shrink-0">
+                            <Check className="w-3 h-3 text-white stroke-[3]" />
+                          </span>
+                        ) : (
+                          <span className="w-5 h-5 rounded-full border border-[#CDCBCA]/25 shrink-0" />
+                        )}
                       </div>
-                    </button>
-                  );
-                }
-              )}
+                      <span
+                        className={`text-base leading-tight ${
+                          isSelected ? 'text-white font-bold' : 'text-[#CDCBCA] font-semibold'
+                        }`}
+                      >
+                        {option.label}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -455,15 +488,34 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ initialProfi
 
       {/* Footer Button */}
       <div className="z-10 pt-2">
-        <button
-          type="button"
-          onClick={handleNext}
-          disabled={step === totalSteps && !isStep5Valid}
-          className="glass-btn-crimson w-full py-4 font-semibold rounded-2xl flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
-        >
-          <span>{step === totalSteps ? 'Start Tracking' : 'Continue'}</span>
-          <ArrowRight className="w-5 h-5" />
-        </button>
+        {step === 3 ? (
+          <button
+            type="button"
+            onClick={handleNext}
+            disabled={!profile.dietaryPreference}
+            className={`w-full py-4 px-5 rounded-2xl flex items-center justify-center gap-2 transition-all duration-200 ${
+              profile.dietaryPreference
+                ? 'bg-[#D41514] hover:bg-[#e11c1b] text-white font-semibold shadow-[0_0_24px_rgba(212,21,20,0.45)] active:scale-[0.98]'
+                : 'bg-[#101014]/80 border border-[#CDCBCA]/15 text-[#CDCBCA]/40 font-medium cursor-not-allowed'
+            }`}
+          >
+            <span>
+              {profile.dietaryPreference
+                ? `Continue with ${profile.dietaryPreference} →`
+                : 'Select a Dietary Preference'}
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleNext}
+            disabled={step === totalSteps && !isStep5Valid}
+            className="glass-btn-crimson w-full py-4 font-semibold rounded-2xl flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <span>{step === totalSteps ? 'Start Tracking' : 'Continue'}</span>
+            <ArrowRight className="w-5 h-5" />
+          </button>
+        )}
       </div>
     </div>
   );

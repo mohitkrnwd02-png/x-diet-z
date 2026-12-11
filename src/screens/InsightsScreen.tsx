@@ -38,7 +38,7 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({
     setMissingKey(false);
     try {
       const todayStr = getTodayDateKey();
-      const todayMeals = meals.filter((m) => m.date === todayStr);
+      const todayMeals = meals.filter((m) => m.date === todayStr && m.isCompleted === true);
       const result = await fetchNutritionInsights(profile, todayMeals, controller.signal);
       if (!controller.signal.aborted && result.tips.length > 0) {
         setTips(result.tips);

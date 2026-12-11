@@ -504,7 +504,12 @@ Update the meal breakdown accurately using IFCT/USDA per-100g standards to incor
 }
 
 export async function fetchNutritionInsightsServer(
-  userProfile: { goal?: string; calorieTarget?: number; proteinTarget?: number },
+  userProfile: {
+    goal?: string;
+    dietaryPreference?: string;
+    calorieTarget?: number;
+    proteinTarget?: number;
+  },
   loggedMeals: Array<Record<string, unknown>>
 ): Promise<{ tips: string[] }> {
   const ai = getGeminiClient();
@@ -520,10 +525,11 @@ export async function fetchNutritionInsightsServer(
   }));
 
   const goal = String(userProfile?.goal || 'maintain');
+  const dietaryPreference = String(userProfile?.dietaryPreference || 'Balanced');
   const calorieTarget = Number(userProfile?.calorieTarget) || 2000;
   const proteinTarget = Number(userProfile?.proteinTarget) || 120;
 
-  const prompt = `Based on the user profile (Goal: ${goal}, Daily Calorie Target: ${calorieTarget} kcal, Protein Target: ${proteinTarget}g) and today's logged meals (${JSON.stringify(compactMeals)}), provide 3 concise, clinically grounded, actionable nutritional tips and feedback referencing their macro balance. Return as JSON array of strings.`;
+  const prompt = `Based on the user profile (Goal: ${goal}, Dietary Preference: ${dietaryPreference}, Daily Calorie Target: ${calorieTarget} kcal, Protein Target: ${proteinTarget}g) and today's logged meals (${JSON.stringify(compactMeals)}), provide 3 concise, clinically grounded, actionable nutritional tips and meal recommendations strictly tailored to their ${dietaryPreference} diet and macro balance. Return as JSON array of strings.`;
 
   const responseSchema: Schema = {
     type: Type.ARRAY,

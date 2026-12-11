@@ -40,6 +40,8 @@ import {
   CalendarDays,
   History,
   X,
+  Check,
+  Circle,
 } from 'lucide-react';
 
 interface HomeScreenProps {
@@ -55,6 +57,7 @@ interface HomeScreenProps {
   waterLogs: Record<string, number>;
   hydrationReminders: HydrationReminderSettings;
   onDeleteMeal: (id: string, dateKey: string) => void;
+  onToggleMealComplete: (id: string, dateKey: string) => void;
   onSaveMealForDate: (meal: Omit<MealItem, 'id' | 'timestamp'>) => void;
   onSavePreset: (preset: Omit<SavedMealPreset, 'id' | 'createdAt'>) => void;
   onDeletePreset: (id: string) => void;
@@ -87,6 +90,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   waterLogs,
   hydrationReminders,
   onDeleteMeal,
+  onToggleMealComplete,
   onSaveMealForDate,
   onSavePreset,
   onDeletePreset,
@@ -106,7 +110,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenApiKeyModal,
 }) => {
   const [expandedMealId, setExpandedMealId] = useState<string | null>(null);
-  const [quickTextInput, setQuickTextInput] = useState('');
   const [justLoggedPresetId, setJustLoggedPresetId] = useState<string | null>(null);
   const [savedMealIds, setSavedMealIds] = useState<Record<string, boolean>>({});
   const [lightboxItem, setLightboxItem] = useState<{
@@ -122,14 +125,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   // Date-indexed lookup for active selectedDate
   const todayMeals = mealsByDate[selectedDate] || [];
+  const completedTodayMeals = useMemo(
+    () => todayMeals.filter((m) => m.isCompleted === true),
+    [todayMeals]
+  );
+  const plannedTodayMeals = useMemo(
+    () => todayMeals.filter((m) => m.isCompleted !== true),
+    [todayMeals]
+  );
 
-  // Sum exact floats and compute exact Atwater calories with zero rounding drift
+  // Sum ONLY completed meals (isCompleted === true) toward Dashboard consumed totals
   const {
     calories: totalCalories,
     protein: totalProtein,
     carbs: totalCarbs,
     fats: totalFats,
-  } = summarizeMeals(todayMeals);
+  } = summarizeMeals(completedTodayMeals);
+
+  const { calories: plannedKcal } = summarizeMeals(plannedTodayMeals);
+  const completedCount = completedTodayMeals.length;
+  const totalCount = todayMeals.length;
 
   const calorieRemaining = Math.max(0, profile.calorieTarget - totalCalories);
   const caloriePercentage = Math.min(
@@ -158,10 +173,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       .sort((a, b) => b.localeCompare(a))
       .map((dateKey) => {
         const list = mealsByDate[dateKey] || [];
-        const summary = summarizeMeals(list);
+        const completedList = list.filter((m) => m.isCompleted === true);
+        const summary = summarizeMeals(completedList);
         return {
           dateKey,
           mealCount: list.length,
+          completedCount: completedList.length,
           ...summary,
         };
       });
@@ -180,13 +197,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     onSelectDate(clamped);
   };
 
-  const handleQuickTextSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickTextInput.trim()) return;
-    const query = quickTextInput.trim();
-    setQuickTextInput('');
-    onQuickTextLog(query);
-  };
+
 
   const handleOneTapLogPreset = (preset: SavedMealPreset) => {
     onSaveMealForDate({
@@ -203,6 +214,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       healthTips: preset.healthTips,
       thumbnailDataUrl: preset.thumbnailDataUrl,
       imageUrl: preset.thumbnailDataUrl,
+      isCompleted: false,
     });
     setJustLoggedPresetId(preset.id);
     setTimeout(() => setJustLoggedPresetId(null), 1500);
@@ -507,48 +519,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         </div>
 
-        {/* Right Column: Quick Text Log, My Regular Meals, Today's Meals */}
+        {/* Right Column: My Regular Meals, Today's Meals */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Quick Text Log with Indian Household Units + Camera Scanner */}
-          <SpecularGlassCard className="rounded-2xl p-4">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-[#CDCBCA]">Quick Text Log</h2>
-                  <p className="text-xs text-[#8E8D8C]">
-                    1 katori = 150g · 1 tsp ghee = 5g · 1 roti = 35g · 1 glass = 250ml
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenScan}
-                  className="glass-btn-silver px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
-                >
-                  <Camera className="w-4 h-4 text-[#D41514]" />
-                  <span>Photo Scan</span>
-                </button>
-              </div>
-
-              <form onSubmit={handleQuickTextSubmit} className="flex gap-2">
-                <input
-                  type="text"
-                  value={quickTextInput}
-                  onChange={(e) => setQuickTextInput(e.target.value)}
-                  placeholder="e.g. 2 boiled eggs, 1 glass toned milk, 2 rotis with 1 tsp ghee"
-                  className="glass-well flex-1 min-w-0 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={!quickTextInput.trim()}
-                  className="glass-btn-crimson px-4 py-2.5 rounded-xl text-xs font-semibold disabled:opacity-40 shrink-0 flex items-center gap-1.5"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Log with AI</span>
-                </button>
-              </form>
-            </div>
-          </SpecularGlassCard>
-
           {/* My Regular Meals (1-Tap Saved Presets) */}
           <SpecularGlassCard className="rounded-2xl p-4">
             <div className="space-y-3">
@@ -663,7 +635,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
           {/* Meals Logged Section */}
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="text-lg font-bold text-[#CDCBCA]">
                   {selectedDate === todayKey
@@ -673,6 +645,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 {selectedDate !== todayKey && (
                   <p className="text-xs text-[#8E8D8C] tabular-nums">{formatFullDateLabel(selectedDate, todayKey)}</p>
                 )}
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#080808]/75 border border-[#CDCBCA]/20 text-[11px] font-medium text-[#CDCBCA] tabular-nums mt-1.5">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      totalCount > 0 && completedCount === totalCount
+                        ? 'bg-[#D41514] shadow-[0_0_8px_#D41514]'
+                        : 'bg-[#CDCBCA]/55'
+                    }`}
+                  />
+                  <span>
+                    {completedCount}/{totalCount} Completed · {plannedKcal} kcal Planned
+                  </span>
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -727,7 +711,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             {categories.map((cat) => {
               const catMeals = todayMeals.filter((m) => m.category === cat);
-              const { calories: catCalories } = summarizeMeals(catMeals);
+              const catCompletedMeals = catMeals.filter((m) => m.isCompleted === true);
+              const catPlannedMeals = catMeals.filter((m) => m.isCompleted !== true);
+              const { calories: catCalories } = summarizeMeals(catCompletedMeals);
+              const { calories: catPlannedCalories } = summarizeMeals(catPlannedMeals);
 
               return (
                 <SpecularGlassCard key={cat} className="rounded-2xl p-4">
@@ -739,6 +726,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       </div>
                       <span className="text-xs font-medium text-[#8E8D8C] tabular-nums">
                         {catCalories} kcal
+                        {catPlannedCalories > 0 ? ` · ${catPlannedCalories} planned` : ''}
                       </span>
                     </div>
 
@@ -754,8 +742,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         </button>
                       </div>
                     ) : (
-                      <div className="space-y-2 pt-1">
+                      <div className="space-y-2.5 pt-1">
                         {catMeals.map((meal) => {
+                          const isCompleted = meal.isCompleted === true;
                           const isExpanded = expandedMealId === meal.id;
                           const hasDetails =
                             (meal.ingredientItems && meal.ingredientItems.length > 0) || meal.healthTips;
@@ -769,9 +758,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                               key={meal.id}
                               variant="subcard"
                               interactiveSpecular={false}
-                              className="rounded-xl p-3"
+                              className={
+                                isCompleted
+                                  ? 'rounded-xl p-3 border border-[#D41514]/45 shadow-[0_0_16px_rgba(212,21,20,0.18)]'
+                                  : 'rounded-xl p-3'
+                              }
                             >
-                              <div className="space-y-2">
+                              <div className="space-y-2.5">
                                 <div className="flex items-center justify-between gap-2.5">
                                   {mealPhoto ? (
                                     <button
@@ -809,10 +802,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                                     onClick={() => setExpandedMealId(isExpanded ? null : meal.id)}
                                     className="flex-1 min-w-0 text-left"
                                   >
-                                    <div className="flex items-center gap-1.5">
-                                      <h4 className="font-semibold text-[#CDCBCA] text-xs sm:text-sm truncate">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <h4 className="font-semibold text-[#CDCBCA] text-xs sm:text-sm truncate max-w-full">
                                         {meal.foodName}
                                       </h4>
+                                      {!isCompleted && (
+                                        <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#CDCBCA]/10 text-[#CDCBCA]/65 font-semibold shrink-0">
+                                          PLANNED
+                                        </span>
+                                      )}
                                       {hasDetails ? (
                                         isExpanded ? (
                                           <ChevronUp className="w-3.5 h-3.5 text-[#8E8D8C] shrink-0" />
@@ -826,9 +824,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                                       {Number(meal.fats).toFixed(1)}g
                                     </p>
                                   </button>
-                                  <div className="text-right shrink-0 flex items-center gap-1.5">
+                                  <div className="text-right shrink-0 flex items-center gap-1">
                                     <div className="mr-0.5">
-                                      <span className="cascade-t3 text-xs sm:text-sm font-bold text-[#E63946] tabular-nums">
+                                      <span
+                                        className={`cascade-t3 text-xs sm:text-sm font-bold tabular-nums ${
+                                          isCompleted ? 'text-[#E63946]' : 'text-[#CDCBCA]/70'
+                                        }`}
+                                      >
                                         {meal.calories}
                                       </span>
                                       <span className="cascade-t2 text-[11px] text-[#8E8D8C] block">kcal</span>
@@ -859,6 +861,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                                       <Trash2 className="w-4 h-4" />
                                     </button>
                                   </div>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[rgba(205,203,202,0.09)]">
+                                  <span className="text-[11px] text-[#8E8D8C] tabular-nums">
+                                    {meal.weightGrams}g portion
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleMealComplete(meal.id, meal.date)}
+                                    aria-pressed={isCompleted}
+                                    className={
+                                      isCompleted
+                                        ? 'bg-[#D41514] hover:bg-[#e11c1b] text-white font-semibold shadow-[0_0_14px_rgba(212,21,20,0.4)] text-xs px-3 py-1.5 rounded-full transition inline-flex items-center gap-1.5 active:scale-[0.97]'
+                                        : 'bg-[#080808]/80 border border-[#CDCBCA]/30 hover:border-[#D41514] text-[#CDCBCA] text-xs font-medium px-3 py-1.5 rounded-full transition inline-flex items-center gap-1.5 active:scale-[0.97]'
+                                    }
+                                  >
+                                    {isCompleted ? (
+                                      <>
+                                        <Check className="w-3.5 h-3.5 stroke-[2.75]" />
+                                        <span>Completed</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Circle className="w-3.5 h-3.5 text-[#CDCBCA]/75" />
+                                        <span>Mark Complete</span>
+                                      </>
+                                    )}
+                                  </button>
                                 </div>
 
                                 {isExpanded && hasDetails && (

@@ -2,13 +2,12 @@ import React, { useState, useEffect, useRef } from 'react';
 import { LocalUserAccount, UserProfile } from '../types';
 import { calculateAtwaterCalories } from '../utils/nutrition';
 import {
-  DEFAULT_PROFILE_ID,
-  DietPagluBackup,
-  applyDietPagluBackup,
-  createDietPagluBackupPayload,
-  getLastBackupTimestamp,
-  parseAndValidateBackup,
-} from '../utils/storage';
+  AnyValidBackup,
+  applyUniversalBackup,
+  createFullBackupPayload,
+  getLastBackupTimestampForUser,
+  parseAndValidateBackupFile,
+} from '../utils/persistentStore';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
 import { BrandLogo } from '../components/BrandLogo';
 import { HeaderKeyActions } from '../components/ApiKeyStatusPill';
@@ -31,12 +30,15 @@ interface ProfileScreenProps {
   setProfile: React.Dispatch<React.SetStateAction<UserProfile>>;
   accounts: LocalUserAccount[];
   activeProfileId: string;
-  onSwitchProfile: (profileId: string) => void;
-  onCreateProfile: (name: string) => void;
-  onDeleteProfile: (profileId: string) => void;
+  totalMeals: number;
+  totalPresets: number;
+  onSwitchProfile: (profileId: string) => Promise<void> | void;
+  onCreateProfile: (name: string) => Promise<void> | void;
+  onDeleteProfile: (profileId: string) => Promise<void> | void;
   onResetOnboarding: () => void;
   onOpenEditTargets: () => void;
-  onDataRestored: () => void;
+  onDataRestored: (restoredActiveId: string) => Promise<void> | void;
+  onResetAllData: () => Promise<void> | void;
   onOpenApiKeyModal: () => void;
 }
 
@@ -45,12 +47,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   setProfile,
   accounts,
   activeProfileId,
+  totalMeals,
+  totalPresets,
   onSwitchProfile,
   onCreateProfile,
   onDeleteProfile,
   onResetOnboarding,
   onOpenEditTargets,
   onDataRestored,
+  onResetAllData,
   onOpenApiKeyModal,
 }) => {
   const [formData, setFormData] = useState<UserProfile>(profile);
@@ -61,15 +66,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [newProfileName, setNewProfileName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Data Backup & Restore state
-  const [lastBackupAt, setLastBackupAt] = useState<string | null>(() => getLastBackupTimestamp(activeProfileId));
+  // Data Backup, Import & Reset state
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(() =>
+    getLastBackupTimestampForUser(activeProfileId)
+  );
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [pendingRestore, setPendingRestore] = useState<{
-    backup: DietPagluBackup;
+    parsedBackup: AnyValidBackup;
+    exportedAt: string;
     entryCount: number;
     fileName: string;
   } | null>(null);
+  const [confirmResetAll, setConfirmResetAll] = useState(false);
+  const [isBusyBackupAction, setIsBusyBackupAction] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
@@ -78,9 +88,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   }, [profile]);
 
   useEffect(() => {
-    setLastBackupAt(getLastBackupTimestamp(activeProfileId));
+    setLastBackupAt(getLastBackupTimestampForUser(activeProfileId));
     setPendingRestore(null);
     setConfirmDeleteId(null);
+    setConfirmResetAll(false);
   }, [activeProfileId]);
 
   useEffect(() => {
@@ -113,21 +124,28 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     });
   };
 
-  const handleExportBackup = () => {
+  const handleExportBackup = async () => {
     setBackupError(null);
-    const { payload, filename, exportedAt } = createDietPagluBackupPayload();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    setIsBusyBackupAction(true);
+    try {
+      const { payload, filename, exportedAt } = await createFullBackupPayload();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
 
-    setLastBackupAt(exportedAt);
-    showBackupNotice(`Backup exported as ${filename}`);
+      setLastBackupAt(exportedAt);
+      showBackupNotice(`Backup exported as ${filename}`);
+    } catch {
+      setBackupError('Failed to generate JSON backup.');
+    } finally {
+      setIsBusyBackupAction(false);
+    }
   };
 
   const handleBackupFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -140,14 +158,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
     try {
       const text = await file.text();
-      const validation = parseAndValidateBackup(text);
-      if (!validation.valid) {
+      const validation = parseAndValidateBackupFile(text);
+      if (validation.valid === false) {
         setPendingRestore(null);
-        setBackupError('error' in validation ? validation.error : 'Invalid backup file.');
+        setBackupError(validation.error);
         return;
       }
       setPendingRestore({
-        backup: validation.backup,
+        parsedBackup: validation.parsedBackup,
+        exportedAt: validation.parsedBackup.backup.exportedAt,
         entryCount: validation.entryCount,
         fileName: file.name,
       });
@@ -157,21 +176,38 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
   };
 
-  const handleConfirmRestore = () => {
+  const handleConfirmRestore = async () => {
     if (!pendingRestore) return;
-    applyDietPagluBackup(pendingRestore.backup);
-    setLastBackupAt(getLastBackupTimestamp());
-    setPendingRestore(null);
-    setBackupError(null);
-    onDataRestored();
-    showBackupNotice('Backup restored! Targets, mealsByDate history, and profiles are now updated.');
+    setIsBusyBackupAction(true);
+    try {
+      const restoredActiveId = await applyUniversalBackup(pendingRestore.parsedBackup);
+      setLastBackupAt(getLastBackupTimestampForUser(restoredActiveId));
+      setPendingRestore(null);
+      setBackupError(null);
+      await onDataRestored(restoredActiveId);
+      showBackupNotice('Backup restored successfully');
+    } catch {
+      setBackupError('Failed to restore backup file.');
+    } finally {
+      setIsBusyBackupAction(false);
+    }
   };
 
-  const handleCreateProfileSubmit = (e: React.FormEvent) => {
+  const handleConfirmResetAllData = async () => {
+    setIsBusyBackupAction(true);
+    try {
+      setConfirmResetAll(false);
+      await onResetAllData();
+    } finally {
+      setIsBusyBackupAction(false);
+    }
+  };
+
+  const handleCreateProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newProfileName.trim();
     if (!trimmed) return;
-    onCreateProfile(trimmed);
+    await onCreateProfile(trimmed);
     setNewProfileName('');
     setShowAddProfile(false);
   };
@@ -450,13 +486,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                           Switch
                         </button>
                       )}
-                      {acc.id !== DEFAULT_PROFILE_ID &&
+                      {accounts.length > 1 &&
                         (isConfirmingDelete ? (
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => {
-                                onDeleteProfile(acc.id);
+                                void onDeleteProfile(acc.id);
                                 setConfirmDeleteId(null);
                               }}
                               className="glass-btn-crimson px-2.5 py-1.5 rounded-lg text-[11px] font-semibold"
@@ -493,7 +529,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       {/* Data & Backup Card */}
       <SpecularGlassCard className="rounded-3xl p-6">
         <div className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-2.5">
             <div>
               <h3 className="font-bold text-[#CDCBCA] text-base flex items-center gap-2">
                 <Database className="w-4 h-4 text-[#D41514]" />
@@ -502,6 +538,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <p className="text-xs text-[#8E8D8C] mt-1 tabular-nums">
                 {lastBackupAt ? `Last backup: ${formatTimestamp(lastBackupAt)}` : 'Not backed up yet'}
               </p>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#080808]/75 border border-[#CDCBCA]/20 text-[11px] text-[#CDCBCA] font-medium tabular-nums">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] shrink-0" />
+              <span>
+                Device Storage Active · {totalMeals} {totalMeals === 1 ? 'Meal' : 'Meals'} · {totalPresets}{' '}
+                {totalPresets === 1 ? 'Preset' : 'Presets'}
+              </span>
             </div>
           </div>
 
@@ -527,8 +571,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <h4 className="text-xs font-semibold text-[#CDCBCA]">Confirm Backup Restore</h4>
                 <p className="text-xs text-[#8E8D8C] tabular-nums leading-relaxed">
                   File: <span className="text-[#CDCBCA] font-medium">{pendingRestore.fileName}</span> · Exported on{' '}
-                  <span className="text-[#CDCBCA] font-medium">{formatTimestamp(pendingRestore.backup.exportedAt)}</span>{' '}
-                  ({pendingRestore.entryCount} stored {pendingRestore.entryCount === 1 ? 'entry' : 'entries'}). This
+                  <span className="text-[#CDCBCA] font-medium">{formatTimestamp(pendingRestore.exportedAt)}</span> (
+                  {pendingRestore.entryCount} stored {pendingRestore.entryCount === 1 ? 'entry' : 'entries'}). This
                   will overwrite your current local data.
                 </p>
               </div>
@@ -536,13 +580,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setPendingRestore(null)}
+                  disabled={isBusyBackupAction}
                   className="glass-btn-silver flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={handleConfirmRestore}
+                  onClick={() => void handleConfirmRestore()}
+                  disabled={isBusyBackupAction}
                   className="glass-btn-crimson flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold"
                 >
                   Confirm Restore
@@ -562,8 +608,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
-              onClick={handleExportBackup}
-              className="glass-btn-crimson py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2"
+              onClick={() => void handleExportBackup()}
+              disabled={isBusyBackupAction}
+              className="glass-btn-crimson py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <Download className="w-4 h-4" />
               <span>Export Backup (.json)</span>
@@ -571,12 +618,56 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="glass-btn-silver py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2"
+              disabled={isBusyBackupAction}
+              className="glass-btn-silver py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <Upload className="w-4 h-4 text-[#D41514]" />
-              <span>Restore Backup (.json)</span>
+              <span>Import Backup</span>
             </button>
           </div>
+
+          {confirmResetAll ? (
+            <div className="glass-subcard rounded-2xl p-4 ring-1 ring-[#D41514]/80 space-y-3">
+              <div className="relative z-10 space-y-1">
+                <h4 className="text-xs font-semibold text-[#E63946] flex items-center gap-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>Reset All Local Data?</span>
+                </h4>
+                <p className="text-xs text-[#8E8D8C] leading-relaxed">
+                  This permanently deletes all local profiles, meal logs, photo thumbnails, presets, and weight history
+                  from this device and restarts onboarding from Step 1.
+                </p>
+              </div>
+              <div className="relative z-10 flex gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetAll(false)}
+                  disabled={isBusyBackupAction}
+                  className="glass-btn-silver flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmResetAllData()}
+                  disabled={isBusyBackupAction}
+                  className="glass-btn-crimson flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold"
+                >
+                  Confirm Reset
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmResetAll(true)}
+              disabled={isBusyBackupAction}
+              className="w-full py-2.5 px-4 rounded-xl border border-[#D41514]/40 bg-[#D41514]/10 hover:bg-[#D41514]/20 text-[#E63946] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Reset All Data</span>
+            </button>
+          )}
         </div>
       </SpecularGlassCard>
 

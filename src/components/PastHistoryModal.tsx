@@ -72,7 +72,8 @@ export const PastHistoryModal: React.FC<PastHistoryModalProps> = ({
     const sortedDates = Array.from(dateSet).sort((a, b) => b.localeCompare(a));
     return sortedDates.map((dateKey) => {
       const dayMeals = mealsByDate[dateKey] || [];
-      const summary = summarizeMeals(dayMeals);
+      const completedDayMeals = dayMeals.filter((m) => m.isCompleted === true);
+      const summary = summarizeMeals(completedDayMeals);
       return {
         dateKey,
         mealCount: dayMeals.length,

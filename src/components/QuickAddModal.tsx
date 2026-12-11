@@ -433,6 +433,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     }.`,
     thumbnailDataUrl: thumbnailDataUrl || undefined,
     imageUrl: thumbnailDataUrl || undefined,
+    isCompleted: false,
   });
 
   const handleSavePreset = () => {

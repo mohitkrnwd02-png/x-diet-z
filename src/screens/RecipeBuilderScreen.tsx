@@ -400,6 +400,7 @@ export const RecipeBuilderScreen: React.FC<RecipeBuilderScreenProps> = ({
       ingredients: scaled.scaledIngredients.map((i) => `${i.name} (${i.weightGrams}g)`),
       ingredientItems: scaled.scaledIngredients,
       healthTips: `Multi-ingredient dish (${safeServings} servings batch). Divided proportionally with exact Atwater math.`,
+      isCompleted: false,
     });
 
     showNotice(`Logged ${logMultiplier} serving${logMultiplier === 1 ? '' : 's'} (${scaled.calories} kcal) to Today's Meals`);
