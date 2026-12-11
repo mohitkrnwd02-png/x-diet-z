@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Home, Sparkles, BarChart2, User, Camera } from 'lucide-react';
+import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
 
 interface NavbarProps {
   currentTab: string;
@@ -321,8 +322,14 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, onOpe
     if (!cancelled) {
       const action = pointerDownActionRef.current;
       if (action === 'scan') {
+        void playPureDewPluck('camera');
+        triggerNavHaptic('camera');
         onOpenScan();
       } else if (action && TABS.some((t) => t.id === action)) {
+        if (action !== currentTabRef.current) {
+          void playPureDewPluck('tab');
+          triggerNavHaptic('tab');
+        }
         setCurrentTab(action);
       }
     }

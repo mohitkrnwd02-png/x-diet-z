@@ -9,6 +9,12 @@ import {
   parseAndValidateBackupFile,
 } from '../utils/persistentStore';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
+import {
+  getNavSoundEnabled,
+  setNavSoundEnabled,
+  getNavHapticsEnabled,
+  setNavHapticsEnabled,
+} from '../utils/navFeedback';
 import { BrandLogo } from '../components/BrandLogo';
 import { HeaderKeyActions } from '../components/ApiKeyStatusPill';
 import { GeminiApiKeyPanel } from '../components/GeminiApiKeyPanel';
@@ -678,8 +684,65 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
       {/* App Settings */}
       <SpecularGlassCard className="rounded-3xl p-6">
-        <div className="space-y-3">
+        <div className="space-y-4">
           <h3 className="font-bold text-[#CDCBCA] text-base">App Settings</h3>
+
+          <div className="space-y-3">
+            <div className="glass-subcard rounded-2xl p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-semibold text-[#CDCBCA]">Navigation Sound (Pure Dew Pluck)</h4>
+                <p className="text-[11px] text-[#8E8D8C]">Subtle audio cue when switching tabs</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={getNavSoundEnabled()}
+                onClick={() => {
+                  const next = !getNavSoundEnabled();
+                  setNavSoundEnabled(next);
+                  setSaved(true);
+                  setTimeout(() => setSaved(false), 2000);
+                }}
+                className={`w-12 h-6 rounded-full transition-colors relative p-0.5 ${
+                  getNavSoundEnabled() ? 'bg-[#D41514]' : 'bg-[#101014] border border-[#CDCBCA]/30'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                    getNavSoundEnabled() ? 'translate-x-6' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="glass-subcard rounded-2xl p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-semibold text-[#CDCBCA]">Haptic Vibration</h4>
+                <p className="text-[11px] text-[#8E8D8C]">Tactile vibration on dock tap</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={getNavHapticsEnabled()}
+                onClick={() => {
+                  const next = !getNavHapticsEnabled();
+                  setNavHapticsEnabled(next);
+                  setSaved(true);
+                  setTimeout(() => setSaved(false), 2000);
+                }}
+                className={`w-12 h-6 rounded-full transition-colors relative p-0.5 ${
+                  getNavHapticsEnabled() ? 'bg-[#D41514]' : 'bg-[#101014] border border-[#CDCBCA]/30'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                    getNavHapticsEnabled() ? 'translate-x-6' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={onResetOnboarding}
