@@ -5,7 +5,7 @@ import { useGeminiApiKeyStatus } from '../utils/geminiKey';
 import { getTodayDateKey } from '../utils/date';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
 import { BrandLogo } from '../components/BrandLogo';
-import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
+import { HeaderKeyActions } from '../components/ApiKeyStatusPill';
 import { Sparkles, RefreshCw, CheckCircle, AlertCircle, KeyRound } from 'lucide-react';
 
 interface InsightsScreenProps {
@@ -64,28 +64,26 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({
   return (
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-2xl mx-auto space-y-6">
       {/* Sticky Hyper-Liquid Glass Header */}
-      <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 leading-tight">
-              <BrandLogo size="sm" showTagline={false} />
-              <ApiKeyStatusPill onClick={onOpenApiKeyModal} />
-            </div>
-            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-1 truncate">
-              Smart Insights &amp; Tips
-            </h1>
+      <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-3 sm:px-4 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="shrink-0">
+            <BrandLogo size="sm" showTagline={false} />
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={loadInsights}
-              disabled={loading}
-              className="glass-btn-silver px-3 py-2 rounded-xl flex items-center gap-1.5 text-xs font-semibold disabled:opacity-50"
-            >
-              <RefreshCw className={`w-4 h-4 text-[#D41514] ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </button>
-          </div>
+          <HeaderKeyActions onOpenApiKeyModal={onOpenApiKeyModal} />
+        </div>
+        <div className="flex items-center justify-between gap-2 mt-1.5">
+          <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight truncate">
+            Smart Insights &amp; Tips
+          </h1>
+          <button
+            type="button"
+            onClick={loadInsights}
+            disabled={loading}
+            className="glass-btn-silver px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold disabled:opacity-50 shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#D41514] ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
         </div>
       </SpecularGlassCard>
 

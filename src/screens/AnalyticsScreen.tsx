@@ -5,7 +5,7 @@ import { formatLocalDateKey } from '../utils/date';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
 import { MealPhotoGallery } from '../components/MealPhotoGallery';
 import { BrandLogo } from '../components/BrandLogo';
-import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
+import { HeaderKeyActions } from '../components/ApiKeyStatusPill';
 import { FoodVisualBadge } from '../components/FoodVisualBadge';
 import { BarChart2, Award, Flame, LayoutGrid, List } from 'lucide-react';
 
@@ -44,18 +44,16 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
   return (
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-3xl mx-auto space-y-6">
       {/* Sticky Hyper-Liquid Glass Header */}
-      <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 leading-tight">
-              <BrandLogo size="sm" showTagline={false} />
-              <ApiKeyStatusPill onClick={onOpenApiKeyModal} />
-            </div>
-            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-1 truncate">
-              Analytics &amp; History
-            </h1>
+      <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-3 sm:px-4 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="shrink-0">
+            <BrandLogo size="sm" showTagline={false} />
           </div>
+          <HeaderKeyActions onOpenApiKeyModal={onOpenApiKeyModal} />
         </div>
+        <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-1.5 truncate">
+          Analytics &amp; History
+        </h1>
       </SpecularGlassCard>
 
       {/* Streak & Stats Overview */}

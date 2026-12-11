@@ -11,7 +11,7 @@ import {
 } from '../utils/storage';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
 import { BrandLogo } from '../components/BrandLogo';
-import { ApiKeyStatusPill } from '../components/ApiKeyStatusPill';
+import { HeaderKeyActions } from '../components/ApiKeyStatusPill';
 import { GeminiApiKeyPanel } from '../components/GeminiApiKeyPanel';
 import {
   RotateCcw,
@@ -201,28 +201,26 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   return (
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-2xl mx-auto space-y-6">
       {/* Sticky Hyper-Liquid Glass Header */}
-      <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-4 py-2.5">
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 leading-tight">
-              <BrandLogo size="sm" showTagline={false} />
-              <ApiKeyStatusPill onClick={onOpenApiKeyModal} />
-            </div>
-            <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-1 truncate">
-              Your Profile &amp; Goals
-            </h1>
+      <SpecularGlassCard interactiveCascade={false} className="sticky top-3 z-30 rounded-2xl px-3 sm:px-4 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="shrink-0">
+            <BrandLogo size="sm" showTagline={false} />
           </div>
-          <div className="flex items-center gap-2 shrink-0 justify-end">
-            <button
-              type="button"
-              onClick={onOpenEditTargets}
-              className="glass-btn-silver px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
-            >
-              <Calculator className="w-4 h-4 text-[#D41514]" />
-              <span className="hidden sm:inline">Auto-Calculate Targets</span>
-              <span className="sm:hidden">Targets</span>
-            </button>
-          </div>
+          <HeaderKeyActions onOpenApiKeyModal={onOpenApiKeyModal} />
+        </div>
+        <div className="flex items-center justify-between gap-2 mt-1.5">
+          <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight truncate">
+            Your Profile &amp; Goals
+          </h1>
+          <button
+            type="button"
+            onClick={onOpenEditTargets}
+            className="glass-btn-silver px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
+          >
+            <Calculator className="w-3.5 h-3.5 text-[#D41514]" />
+            <span className="hidden sm:inline">Auto-Calculate Targets</span>
+            <span className="sm:hidden">Targets</span>
+          </button>
         </div>
       </SpecularGlassCard>
 
