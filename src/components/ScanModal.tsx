@@ -181,7 +181,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
-      setError(err.message || 'Failed to analyze food.');
+      setError(err?.message || 'Failed to analyze food.');
       setMode('options');
     } finally {
       setLoading(false);
@@ -197,7 +197,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
-      setError(err.message || 'Failed to analyze food text.');
+      setError(err?.message || 'Failed to analyze food text.');
       setMode('text');
     } finally {
       setLoading(false);
@@ -256,7 +256,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(refined));
       setRefinementNote('');
     } catch (err: any) {
-      setError(err.message || 'Could not refine meal with your note.');
+      setError(err?.message || 'Could not refine meal with your note.');
     } finally {
       setRefining(false);
     }

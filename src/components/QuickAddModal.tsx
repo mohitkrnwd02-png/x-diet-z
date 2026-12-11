@@ -82,7 +82,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
       if (reqId !== requestCounterRef.current) return;
-      setAiError(err.message || 'Could not auto-fill macros.');
+      setAiError(err?.message || 'Could not auto-fill macros.');
     } finally {
       if (reqId === requestCounterRef.current) {
         setIsEstimating(false);

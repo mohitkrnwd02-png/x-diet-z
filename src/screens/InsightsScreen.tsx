@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { UserProfile, MealItem } from '../types';
 import { fetchNutritionInsights } from '../services/api';
 import { getTodayDateKey } from '../utils/date';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
-import { Sparkles, RefreshCw, CheckCircle } from 'lucide-react';
+import { Sparkles, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
 
 interface InsightsScreenProps {
   profile: UserProfile;
@@ -13,9 +13,10 @@ interface InsightsScreenProps {
 export const InsightsScreen: React.FC<InsightsScreenProps> = ({ profile, meals }) => {
   const [tips, setTips] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const loadInsights = async () => {
+  const loadInsights = useCallback(async () => {
     if (abortRef.current) {
       abortRef.current.abort();
     }
@@ -23,23 +24,30 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({ profile, meals }
     abortRef.current = controller;
 
     setLoading(true);
-    const todayStr = getTodayDateKey();
-    const todayMeals = meals.filter((m) => m.date === todayStr);
-    const result = await fetchNutritionInsights(profile, todayMeals, controller.signal);
-    if (!controller.signal.aborted && result.tips.length > 0) {
-      setTips(result.tips);
+    setError(null);
+    try {
+      const todayStr = getTodayDateKey();
+      const todayMeals = meals.filter((m) => m.date === todayStr);
+      const result = await fetchNutritionInsights(profile, todayMeals, controller.signal);
+      if (!controller.signal.aborted && result.tips.length > 0) {
+        setTips(result.tips);
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
+      setError(err?.message || 'Unable to load nutrition insights right now.');
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-    if (!controller.signal.aborted) {
-      setLoading(false);
-    }
-  };
+  }, [meals, profile]);
 
   useEffect(() => {
     loadInsights();
     return () => {
       abortRef.current?.abort();
     };
-  }, []);
+  }, [loadInsights]);
 
   return (
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-2xl mx-auto space-y-6">
@@ -57,6 +65,7 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({ profile, meals }
             <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-0.5">Smart Insights & Tips</h1>
           </div>
           <button
+            type="button"
             onClick={loadInsights}
             disabled={loading}
             className="glass-btn-silver px-3 py-2 rounded-xl flex items-center gap-1.5 text-xs font-semibold disabled:opacity-50"
@@ -66,6 +75,22 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({ profile, meals }
           </button>
         </div>
       </SpecularGlassCard>
+
+      {error && (
+        <div className="p-4 bg-[#D41514]/15 border border-[#D41514]/45 rounded-2xl flex items-center justify-between gap-3 text-[#E63946] text-xs">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadInsights}
+            className="glass-btn-silver px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Hero AI card */}
       <SpecularGlassCard className="rounded-3xl p-6">

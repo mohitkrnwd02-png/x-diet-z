@@ -1,44 +1,75 @@
-import { FoodAnalysisResult, UserProfile, MealItem, QuickEstimateResult } from '../types';
+import {
+  FoodAnalysisResult,
+  UserProfile,
+  MealItem,
+  QuickEstimateResult,
+} from '../types';
+
+async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+    signal,
+  });
+
+  let payload: Record<string, unknown> | null = null;
+  try {
+    payload = (await response.json()) as Record<string, unknown>;
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const message =
+      (payload && typeof payload.error === 'string' && payload.error.trim()) ||
+      `Request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  return payload as T;
+}
+
+function parseImagePayload(imageBase64?: string): { imageBase64?: string; mimeType?: string } {
+  if (!imageBase64) return {};
+  const match = /^data:(image\/[a-zA-Z0-9+.-]+);base64,/i.exec(imageBase64);
+  return {
+    imageBase64,
+    mimeType: match?.[1]?.toLowerCase() || 'image/jpeg',
+  };
+}
 
 export async function estimateQuickMeal(
   foodDescription: string,
   signal?: AbortSignal
 ): Promise<QuickEstimateResult> {
-  const response = await fetch('/api/quick-estimate', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    signal,
-    body: JSON.stringify({ foodDescription }),
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to estimate macros with AI.');
+  if (!foodDescription || !foodDescription.trim()) {
+    throw new Error('Please enter a food name or meal description.');
   }
 
-  return response.json();
+  return postJson<QuickEstimateResult>(
+    '/api/quick-estimate',
+    { foodDescription: foodDescription.trim() },
+    signal
+  );
 }
 
-export async function analyzeFoodImage(imageBase64?: string, promptText?: string): Promise<FoodAnalysisResult> {
-  const response = await fetch('/api/analyze-food', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      imageBase64,
-      promptText,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to analyze food with Gemini AI.');
+export async function analyzeFoodImage(
+  imageBase64?: string,
+  promptText?: string
+): Promise<FoodAnalysisResult> {
+  const trimmedPrompt = promptText?.trim();
+  if (!imageBase64 && !trimmedPrompt) {
+    throw new Error('Please provide either an image or a food description.');
   }
 
-  return response.json();
+  const imagePayload = parseImagePayload(imageBase64);
+  return postJson<FoodAnalysisResult>('/api/analyze-food', {
+    ...imagePayload,
+    promptText: trimmedPrompt,
+  });
 }
 
 export async function refineFoodAnalysis(
@@ -46,24 +77,16 @@ export async function refineFoodAnalysis(
   refinementNote: string,
   imageBase64?: string
 ): Promise<FoodAnalysisResult> {
-  const response = await fetch('/api/refine-food', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      currentAnalysis,
-      refinementNote,
-      imageBase64,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to refine meal breakdown.');
+  if (!refinementNote || !refinementNote.trim()) {
+    throw new Error('Please enter a refinement note or ingredient to add.');
   }
 
-  return response.json();
+  const imagePayload = parseImagePayload(imageBase64);
+  return postJson<FoodAnalysisResult>('/api/refine-food', {
+    currentAnalysis,
+    refinementNote: refinementNote.trim(),
+    ...imagePayload,
+  });
 }
 
 export async function fetchNutritionInsights(
@@ -81,56 +104,19 @@ export async function fetchNutritionInsights(
     fats: m.fats,
   }));
 
-  const payload = JSON.stringify({
-    userProfile: {
-      goal: userProfile.goal,
-      dietaryPreference: userProfile.dietaryPreference,
-      calorieTarget: userProfile.calorieTarget,
-      proteinTarget: userProfile.proteinTarget,
-      carbTarget: userProfile.carbTarget,
-      fatTarget: userProfile.fatTarget,
+  return postJson<{ tips: string[] }>(
+    '/api/nutrition-insights',
+    {
+      userProfile: {
+        goal: userProfile.goal,
+        calorieTarget: userProfile.calorieTarget,
+        proteinTarget: userProfile.proteinTarget,
+        carbTarget: userProfile.carbTarget,
+        fatTarget: userProfile.fatTarget,
+        dietaryPreference: userProfile.dietaryPreference,
+      },
+      loggedMeals: compactMeals,
     },
-    loggedMeals: compactMeals,
-  });
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const response = await fetch('/api/nutrition-insights', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        signal,
-        body: payload,
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const data = await response.json();
-      if (Array.isArray(data?.tips) && data.tips.length > 0) {
-        return data;
-      }
-      throw new Error('Empty tips response');
-    } catch (err: any) {
-      if (signal?.aborted || err?.name === 'AbortError') {
-        return { tips: [] };
-      }
-      if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 600));
-        if (signal?.aborted) return { tips: [] };
-        continue;
-      }
-    }
-  }
-
-  return {
-    tips: [
-      `Aim for ${userProfile.proteinTarget}g of protein across your meals today to stay aligned with your ${userProfile.goal} target.`,
-      `Keep daily intake balanced around ${userProfile.calorieTarget} kcal (${userProfile.carbTarget}g carbs, ${userProfile.fatTarget}g fats).`,
-      'Stay hydrated and pair your main meals with fiber-rich vegetables for steady energy.',
-    ],
-  };
+    signal
+  );
 }
-

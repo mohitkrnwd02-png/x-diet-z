@@ -146,38 +146,137 @@ function normalizeFoodResponse(raw: any) {
   };
 }
 
-async function startServer() {
-  const app = express();
-  const httpServer = http.createServer(app);
-  app.use(express.json({ limit: '10mb' }));
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/heic',
+  'image/heif',
+]);
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  const ai = new GoogleGenAI({
-    apiKey: apiKey || '',
+class RequestValidationError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function getServerGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new RequestValidationError(
+      500,
+      'GEMINI_API_KEY is not configured on the server.'
+    );
+  }
+  return new GoogleGenAI({
+    apiKey,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
       },
     },
   });
+}
+
+function extractSafeImageInlineData(
+  imageBase64: unknown,
+  requestedMimeType?: unknown
+): { data: string; mimeType: string } {
+  if (typeof imageBase64 !== 'string' || !imageBase64.trim()) {
+    throw new RequestValidationError(400, 'Invalid image payload.');
+  }
+
+  let mimeType =
+    typeof requestedMimeType === 'string' && requestedMimeType.trim()
+      ? requestedMimeType.trim().toLowerCase()
+      : 'image/jpeg';
+  let data = imageBase64.trim();
+
+  const dataUrlMatch = /^data:([^;]+);base64,(.*)$/s.exec(data);
+  if (dataUrlMatch) {
+    mimeType = dataUrlMatch[1].trim().toLowerCase();
+    data = dataUrlMatch[2].trim();
+  }
+
+  if (mimeType === 'image/jpg') {
+    mimeType = 'image/jpeg';
+  }
+
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
+    throw new RequestValidationError(400, 'Unsupported image format.');
+  }
+
+  if (!data || data.length > 10_000_000) {
+    throw new RequestValidationError(400, 'Image payload is empty or exceeds size limit.');
+  }
+
+  return { data, mimeType };
+}
+
+function handleGeminiRouteError(
+  res: express.Response,
+  error: unknown,
+  fallbackMessage: string
+) {
+  if (error instanceof RequestValidationError) {
+    return res.status(error.status).json({ error: error.message });
+  }
+
+  const record = error as { status?: number; code?: number | string; message?: string };
+  const rawStatus = Number(record?.status || record?.code);
+  const rawMessage = typeof record?.message === 'string' ? record.message : '';
+
+  if (rawStatus === 429 || /RESOURCE_EXHAUSTED/i.test(rawMessage)) {
+    return res
+      .status(429)
+      .json({ error: 'Gemini API rate limit reached. Please try again shortly.' });
+  }
+
+  if (
+    rawStatus === 400 ||
+    rawStatus === 403 ||
+    /API_KEY_INVALID|PERMISSION_DENIED|API key not valid/i.test(rawMessage)
+  ) {
+    return res.status(rawStatus === 403 ? 403 : 400).json({
+      error:
+        'Gemini API request was rejected. Please verify the server GEMINI_API_KEY configuration in Settings > Secrets.',
+    });
+  }
+
+  if (rawStatus === 404 || /NOT_FOUND/i.test(rawMessage)) {
+    return res.status(404).json({ error: 'Configured Gemini model was not found.' });
+  }
+
+  console.error(fallbackMessage, error);
+  return res.status(500).json({ error: rawMessage || fallbackMessage });
+}
+
+async function startServer() {
+  const app = express();
+  const httpServer = http.createServer(app);
+  app.use(express.json({ limit: '10mb' }));
 
   // API route for fast Quick Add macro estimation using IFCT/USDA & Indian portions
   app.post('/api/quick-estimate', async (req, res) => {
     try {
-      const { foodDescription } = req.body;
-      if (!foodDescription || !String(foodDescription).trim()) {
-        return res.status(400).json({ error: 'Please enter a food name or meal description.' });
+      const { foodDescription } = req.body ?? {};
+      if (typeof foodDescription !== 'string' || !foodDescription.trim()) {
+        throw new RequestValidationError(400, 'Please enter a food name or meal description.');
       }
-      if (!apiKey) {
-        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
-      }
+      const trimmedDescription = foodDescription.trim().slice(0, 2000);
+      const ai = getServerGeminiClient();
 
-      const prompt = `Estimate total weight and exact macros for this meal: "${String(foodDescription).trim()}".
+      const prompt = `Estimate total weight and exact macros for this meal: "${trimmedDescription}".
 Account for standard Indian portions and realistic preparation fats (e.g., 1 tsp oil/ghee = 5g fat for an omelette or tadka if cooked, 1 brown bread slice = ~30g, 1 medium roti = ~35g, 1 glass milk = 250ml, 1 medium banana = ~115g peeled, 1 whole egg = 50g).
 Return total weightGrams, proteinGrams (1 decimal), carbsGrams (1 decimal), fatsGrams (1 decimal), and a concise breakdownSummary array listing each assumed item with its weight.`;
 
       const aiResponse = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
+        model: GEMINI_MODEL,
         contents: prompt,
         config: {
           systemInstruction: CLINICAL_NUTRITIONIST_SYSTEM_INSTRUCTION,
@@ -211,45 +310,38 @@ Return total weightGrams, proteinGrams (1 decimal), carbsGrams (1 decimal), fats
         calories,
         breakdownSummary,
       });
-    } catch (error: any) {
-      console.error('Error estimating quick meal:', error);
-      res.status(500).json({ error: error.message || 'Failed to estimate meal macros.' });
+    } catch (error: unknown) {
+      handleGeminiRouteError(res, error, 'Failed to estimate meal macros.');
     }
   });
 
   // API route for food analysis using Gemini with IFCT/USDA anchoring & deterministic temp 0.1
   app.post('/api/analyze-food', async (req, res) => {
     try {
-      const { imageBase64, mimeType = 'image/jpeg', promptText } = req.body;
+      const { imageBase64, mimeType, promptText } = req.body ?? {};
+      const cleanPrompt = typeof promptText === 'string' ? promptText.trim().slice(0, 4000) : '';
 
-      if (!imageBase64 && !promptText) {
-        return res.status(400).json({ error: 'Please provide either an image or a food description.' });
+      if (!imageBase64 && !cleanPrompt) {
+        throw new RequestValidationError(400, 'Please provide either an image or a food description.');
       }
 
-      if (!apiKey) {
-        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
-      }
-
-      const parts: any[] = [];
+      const ai = getServerGeminiClient();
+      const parts: Array<{ inlineData: { data: string; mimeType: string } } | { text: string }> = [];
 
       if (imageBase64) {
-        const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
         parts.push({
-          inlineData: {
-            data: cleanBase64,
-            mimeType: mimeType,
-          },
+          inlineData: extractSafeImageInlineData(imageBase64, mimeType),
         });
       }
 
-      const userPrompt = promptText
-        ? `Analyze this meal description using IFCT/USDA per-100g nutrition standards: "${promptText}". Break down every composite item into individual ingredients (separating bread/roti, ghee/butter/oil, eggs, milk, sugar, rice, curries) with realistic gram weights and 1-decimal macros.`
+      const userPrompt = cleanPrompt
+        ? `Analyze this meal description using IFCT/USDA per-100g nutrition standards: "${cleanPrompt}". Break down every composite item into individual ingredients (separating bread/roti, ghee/butter/oil, eggs, milk, sugar, rice, curries) with realistic gram weights and 1-decimal macros.`
         : `Analyze this food image using IFCT/USDA per-100g nutrition standards. Identify the meal and decompose every visible and implied preparation ingredient (e.g., roti/rice, cooking oil/ghee/butter, protein, sides, beverages) with realistic gram weights and 1-decimal macros.`;
 
       parts.push({ text: userPrompt });
 
       const aiResponse = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
+        model: GEMINI_MODEL,
         contents: { parts },
         config: {
           systemInstruction: CLINICAL_NUTRITIONIST_SYSTEM_INSTRUCTION,
@@ -267,58 +359,53 @@ Return total weightGrams, proteinGrams (1 decimal), carbsGrams (1 decimal), fats
 
       const parsedData = JSON.parse(text);
       res.json(normalizeFoodResponse(parsedData));
-    } catch (error: any) {
-      console.error('Error analyzing food:', error);
-      res.status(500).json({ error: error.message || 'Failed to analyze food.' });
+    } catch (error: unknown) {
+      handleGeminiRouteError(res, error, 'Failed to analyze food.');
     }
   });
 
   // API route for refining an analyzed meal with a user note or missing ingredient
   app.post('/api/refine-food', async (req, res) => {
     try {
-      const { currentAnalysis, refinementNote, imageBase64, mimeType = 'image/jpeg' } = req.body;
+      const { currentAnalysis, refinementNote, imageBase64, mimeType } = req.body ?? {};
 
-      if (!refinementNote || !String(refinementNote).trim()) {
-        return res.status(400).json({ error: 'Please enter a refinement note or ingredient to add.' });
+      if (typeof refinementNote !== 'string' || !refinementNote.trim()) {
+        throw new RequestValidationError(400, 'Please enter a refinement note or ingredient to add.');
       }
+      const cleanNote = refinementNote.trim().slice(0, 2000);
+      const ai = getServerGeminiClient();
 
-      if (!apiKey) {
-        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
-      }
-
-      const parts: any[] = [];
+      const parts: Array<{ inlineData: { data: string; mimeType: string } } | { text: string }> = [];
       if (imageBase64) {
-        const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
         parts.push({
-          inlineData: {
-            data: cleanBase64,
-            mimeType,
-          },
+          inlineData: extractSafeImageInlineData(imageBase64, mimeType),
         });
       }
 
       const currentSummary = {
-        foodName: currentAnalysis?.foodName,
-        ingredientItems: (currentAnalysis?.ingredientItems || []).map((i: any) => ({
-          name: i.name,
-          quantity: i.quantity,
-          unit: i.unit,
-          weightGrams: i.weightGrams,
-          protein: i.protein,
-          carbs: i.carbs,
-          fats: i.fats,
-        })),
+        foodName: typeof currentAnalysis?.foodName === 'string' ? currentAnalysis.foodName.slice(0, 200) : '',
+        ingredientItems: Array.isArray(currentAnalysis?.ingredientItems)
+          ? currentAnalysis.ingredientItems.slice(0, 50).map((i: any) => ({
+              name: String(i?.name ?? '').slice(0, 120),
+              quantity: round1(i?.quantity),
+              unit: String(i?.unit ?? 'g').slice(0, 30),
+              weightGrams: round1(i?.weightGrams),
+              protein: round1(i?.protein),
+              carbs: round1(i?.carbs),
+              fats: round1(i?.fats),
+            }))
+          : [],
       };
 
       parts.push({
         text: `Current meal breakdown: ${JSON.stringify(currentSummary)}
-User refinement note: "${String(refinementNote).trim()}"
+User refinement note: "${cleanNote}"
 
 Update the meal breakdown accurately using IFCT/USDA per-100g standards to incorporate the user's note (e.g., add missing ingredients like ghee/oil/milk/eggs, modify quantities/weights, or swap an ingredient). Keep all unaffected existing ingredients accurate. Update foodName and healthTips if appropriate.`,
       });
 
       const aiResponse = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
+        model: GEMINI_MODEL,
         contents: { parts },
         config: {
           systemInstruction: CLINICAL_NUTRITIONIST_SYSTEM_INSTRUCTION,
@@ -336,21 +423,36 @@ Update the meal breakdown accurately using IFCT/USDA per-100g standards to incor
 
       const parsedData = JSON.parse(text);
       res.json(normalizeFoodResponse(parsedData));
-    } catch (error: any) {
-      console.error('Error refining food:', error);
-      res.status(500).json({ error: error.message || 'Failed to refine meal breakdown.' });
+    } catch (error: unknown) {
+      handleGeminiRouteError(res, error, 'Failed to refine meal breakdown.');
     }
   });
 
   // AI Insights route
   app.post('/api/nutrition-insights', async (req, res) => {
     try {
-      const { userProfile, loggedMeals } = req.body;
-      if (!apiKey) {
-        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
-      }
+      const { userProfile, loggedMeals } = req.body ?? {};
+      const ai = getServerGeminiClient();
 
-      const prompt = `Based on the user profile (Goal: ${userProfile?.goal}, Daily Calorie Target: ${userProfile?.calorieTarget} kcal, Protein Target: ${userProfile?.proteinTarget}g) and today's logged meals (${JSON.stringify(loggedMeals)}), provide 3 concise, clinically grounded, actionable nutritional tips and feedback referencing their macro balance. Return as JSON array of strings.`;
+      const safeProfile = {
+        goal: typeof userProfile?.goal === 'string' ? userProfile.goal.slice(0, 40) : 'maintain',
+        calorieTarget: Math.max(0, Math.round(Number(userProfile?.calorieTarget) || 2000)),
+        proteinTarget: Math.max(0, Math.round(Number(userProfile?.proteinTarget) || 120)),
+      };
+
+      const safeMeals = Array.isArray(loggedMeals)
+        ? loggedMeals.slice(0, 40).map((m: any) => ({
+            category: String(m?.category ?? '').slice(0, 30),
+            foodName: String(m?.foodName ?? '').slice(0, 120),
+            weightGrams: round1(m?.weightGrams),
+            calories: Math.max(0, Math.round(Number(m?.calories) || 0)),
+            protein: round1(m?.protein),
+            carbs: round1(m?.carbs),
+            fats: round1(m?.fats),
+          }))
+        : [];
+
+      const prompt = `Based on the user profile (Goal: ${safeProfile.goal}, Daily Calorie Target: ${safeProfile.calorieTarget} kcal, Protein Target: ${safeProfile.proteinTarget}g) and today's logged meals (${JSON.stringify(safeMeals)}), provide 3 concise, clinically grounded, actionable nutritional tips and feedback referencing their macro balance. Return as JSON array of strings.`;
 
       const responseSchema: Schema = {
         type: Type.ARRAY,
@@ -359,7 +461,7 @@ Update the meal breakdown accurately using IFCT/USDA per-100g standards to incor
       };
 
       const aiResponse = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
+        model: GEMINI_MODEL,
         contents: prompt,
         config: {
           systemInstruction: CLINICAL_NUTRITIONIST_SYSTEM_INSTRUCTION,
@@ -371,20 +473,19 @@ Update the meal breakdown accurately using IFCT/USDA per-100g standards to incor
       });
 
       const text = aiResponse.text;
-      const tips = JSON.parse(
-        text ||
-          '["Keep up the great work! Drink plenty of water today.", "Balance your macros with lean proteins.", "Include colorful vegetables in your next meal."]'
-      );
+      if (!text) {
+        throw new Error('No nutrition insights returned from AI.');
+      }
+
+      const parsed = JSON.parse(text);
+      const tips = Array.isArray(parsed) ? parsed.map((t) => String(t).trim()).filter(Boolean) : [];
+      if (tips.length === 0) {
+        throw new Error('Empty nutrition insights returned from AI.');
+      }
+
       res.json({ tips });
-    } catch (error: any) {
-      console.error('Error getting insights:', error);
-      res.json({
-        tips: [
-          'Stay hydrated and maintain balanced meals throughout the day!',
-          'Ensure you reach your protein goal for optimal muscle recovery.',
-          "Listen to your body's hunger and fullness cues.",
-        ],
-      });
+    } catch (error: unknown) {
+      handleGeminiRouteError(res, error, 'Failed to generate nutrition insights.');
     }
   });
 
