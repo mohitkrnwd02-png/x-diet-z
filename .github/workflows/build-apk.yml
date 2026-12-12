@@ -8,6 +8,8 @@ on:
 jobs:
   build-android-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Repository
@@ -128,3 +130,10 @@ jobs:
           name: x-diet-z-android-apk
           path: x-diet-z.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: x Diet z v1.0.${{ github.run_number }}
+          files: x-diet-z.apk
