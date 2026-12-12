@@ -11,15 +11,15 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set Up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
 
       - name: Set Up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -27,13 +27,13 @@ jobs:
       - name: Set Up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Dependencies & Capacitor
+      - name: Install Dependencies & Capacitor 6
         run: |
           npm install --legacy-peer-deps
-          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android @capacitor/app
+          npm install --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/app@6
 
       - name: Build Production Web Bundle
-        run: npx vite build
+        run: npm run build
 
       - name: Configure Capacitor & Android Project
         run: |
@@ -116,7 +116,7 @@ jobs:
             x-diet-z-aligned.apk
 
       - name: Upload Signed APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: x-diet-z-android-apk
           path: x-diet-z.apk
