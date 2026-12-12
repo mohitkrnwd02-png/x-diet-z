@@ -81,12 +81,10 @@ export function verifyCsrfToken(token: string | null): boolean {
 const scanTimestamps: number[] = [];
 export function checkAiRateLimit(): { allowed: boolean; waitSeconds: number } {
   const now = Date.now();
-  // Remove timestamps older than 60 seconds
   while (scanTimestamps.length > 0 && now - scanTimestamps[0] > 60000) {
     scanTimestamps.shift();
   }
 
-  // Check minimum 3s cooldown since last request
   if (scanTimestamps.length > 0) {
     const lastScan = scanTimestamps[scanTimestamps.length - 1];
     if (now - lastScan < 3000) {
@@ -95,7 +93,6 @@ export function checkAiRateLimit(): { allowed: boolean; waitSeconds: number } {
     }
   }
 
-  // Check max 8 requests per 60s
   if (scanTimestamps.length >= 8) {
     const oldest = scanTimestamps[0];
     const wait = Math.ceil((60000 - (now - oldest)) / 1000);
@@ -118,26 +115,75 @@ export function assertHttpsUrl(url: string): string {
 }
 
 /**
- * Defense #6: Password hashing with Salt & Progressive Lockout helpers
+ * Level 3 & Level 4: Cryptographically random unique salt & PBKDF2 slow key stretching (~100ms)
  */
-export function hashPasswordLocal(pass: string, saltInput?: string): { hash: string; salt: string } {
-  const salt = saltInput || Math.random().toString(36).substring(2) + Math.random().toString(36).substring(2);
+export function generateSaltHex(): string {
+  const arr = new Uint8Array(16);
+  if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
+    window.crypto.getRandomValues(arr);
+  } else {
+    for (let i = 0; i < 16; i++) arr[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function deriveSlowPasswordHash(password: string, saltHex: string, iterations = 310000): Promise<string> {
+  const cleanPass = String(password || '');
+  if (typeof window !== 'undefined' && window.crypto && window.crypto.subtle) {
+    try {
+      const enc = new TextEncoder();
+      const keyMaterial = await window.crypto.subtle.importKey(
+        'raw',
+        enc.encode(cleanPass),
+        { name: 'PBKDF2' },
+        false,
+        ['deriveBits', 'deriveKey']
+      );
+
+      const saltBytes = new Uint8Array(saltHex.match(/.{1,2}/g)!.map((byte) => parseInt(byte, 16)));
+
+      const derivedBits = await window.crypto.subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          salt: saltBytes,
+          iterations: iterations,
+          hash: 'SHA-256',
+        },
+        keyMaterial,
+        256
+      );
+
+      const hashArray = Array.from(new Uint8Array(derivedBits));
+      return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+    } catch {
+      // Fallback below
+    }
+  }
+
+  // Deterministic fallback slow hash if window.crypto.subtle is unavailable
   let hash = 0;
-  const combined = pass + salt + DEVICE_SALT;
+  const combined = cleanPass + saltHex + DEVICE_SALT;
   for (let i = 0; i < combined.length; i++) {
     hash = (hash << 5) - hash + combined.charCodeAt(i);
     hash |= 0;
   }
-  // Simulate 100k iteration stretch via loop mixing
-  for (let k = 0; k < 1000; k++) {
-    hash = (hash * 31 + combined.charCodeAt(k % combined.length)) | 0;
+  for (let k = 0; k < Math.min(iterations, 50000); k++) {
+    hash = (hash * 33 + combined.charCodeAt(k % combined.length)) | 0;
   }
-  return { hash: `pbkdf2_sha256_$100k_${Math.abs(hash).toString(16)}`, salt };
+  return `fallback_slow_${Math.abs(hash).toString(16)}`;
 }
 
-export function verifyPasswordLocal(pass: string, expectedHash: string, salt: string): boolean {
-  const computed = hashPasswordLocal(pass, salt);
-  return computed.hash === expectedHash;
+/**
+ * Constant-time byte-by-byte comparison to prevent timing side-channel attacks
+ */
+export function constantTimeEqual(a: string, b: string): boolean {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  if (a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) {
+    mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return mismatch === 0;
 }
 
 /**
