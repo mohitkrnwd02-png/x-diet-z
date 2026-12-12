@@ -35,11 +35,10 @@ import {
   extractTargets,
   defaultProfile,
 } from './utils/persistentStore';
-import { getTodayDateKey } from './utils/date';
+import { getTodayDateKey, getTodayLocalKey } from './utils/date';
 import { applyCalorieAdjustment, calculateAtwaterCalories, round1 } from './utils/nutrition';
 import { OnboardingScreen } from './screens/OnboardingScreen';
 import { HomeScreen } from './screens/HomeScreen';
-import { InsightsScreen } from './screens/InsightsScreen';
 import { AnalyticsScreen } from './screens/AnalyticsScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { RecipeBuilderScreen } from './screens/RecipeBuilderScreen';
@@ -431,10 +430,10 @@ export default function App() {
     void hydrateUserById(initialBoot.activeUserId);
   }, [hydrateUserById, initialBoot.activeUserId]);
 
-  // Detect midnight / new calendar day rollover cleanly without overwriting past logs or targets
+  // Detect midnight / new calendar day rollover cleanly across app load, visibility, focus & intervals
   useEffect(() => {
     const syncTodayRollover = () => {
-      const latest = getTodayDateKey();
+      const latest = getTodayLocalKey();
       setTodayKey((prevToday) => {
         if (prevToday !== latest) {
           setSelectedDate((prevSel) => (prevSel === prevToday ? latest : prevSel));
@@ -445,10 +444,18 @@ export default function App() {
     };
 
     const interval = window.setInterval(syncTodayRollover, 30000);
-    document.addEventListener('visibilitychange', syncTodayRollover);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncTodayRollover();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', syncTodayRollover);
+
     return () => {
       window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', syncTodayRollover);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', syncTodayRollover);
     };
   }, []);
 
@@ -980,13 +987,6 @@ export default function App() {
             onOpenEditTargets={openEditTargetsModal}
             onOpenRecipeBuilder={() => navigateToTab('recipes')}
             onOpenHistory={openHistoryModal}
-            onOpenApiKeyModal={openApiKeyModal}
-          />
-        )}
-        {currentTab === 'insights' && (
-          <InsightsScreen
-            profile={profile}
-            meals={allMeals}
             onOpenApiKeyModal={openApiKeyModal}
           />
         )}

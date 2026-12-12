@@ -3,6 +3,7 @@ import { SpecularGlassCard } from './SpecularGlassCard';
 import { BrandLogo } from './BrandLogo';
 import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
 import { Eye, EyeOff, Lock, User, Mail, ArrowRight, ShieldCheck, Sparkles, KeyRound } from 'lucide-react';
+import { secureGetItemSync, secureSetItemSync } from '../utils/appShield';
 
 export interface RegisteredAccount {
   id: string;
@@ -18,7 +19,7 @@ const CURRENT_SESSION_KEY = 'x_diet_z_session_v1';
 export function getRegisteredAccounts(): RegisteredAccount[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(REGISTERED_ACCOUNTS_KEY);
+    const raw = secureGetItemSync(REGISTERED_ACCOUNTS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -30,7 +31,7 @@ export function getRegisteredAccounts(): RegisteredAccount[] {
 export function saveRegisteredAccounts(accounts: RegisteredAccount[]): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(REGISTERED_ACCOUNTS_KEY, JSON.stringify(accounts));
+    secureSetItemSync(REGISTERED_ACCOUNTS_KEY, JSON.stringify(accounts));
   } catch {
     // Ignore storage quota
   }
@@ -65,7 +66,7 @@ export interface SessionState {
 export function getStoredSession(): SessionState {
   if (typeof window === 'undefined') return { isAuthenticated: false, activeUserId: '', username: '' };
   try {
-    const raw = window.localStorage.getItem(CURRENT_SESSION_KEY);
+    const raw = secureGetItemSync(CURRENT_SESSION_KEY);
     if (!raw) return { isAuthenticated: false, activeUserId: '', username: '' };
     const parsed = JSON.parse(raw);
     return {
@@ -81,7 +82,7 @@ export function getStoredSession(): SessionState {
 export function saveStoredSession(session: SessionState): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(CURRENT_SESSION_KEY, JSON.stringify(session));
+    secureSetItemSync(CURRENT_SESSION_KEY, JSON.stringify(session));
   } catch {
     // Ignore storage quota
   }

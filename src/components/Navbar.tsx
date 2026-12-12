@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Home, Sparkles, BarChart2, User, Camera } from 'lucide-react';
+import { Home, BarChart2, User, Camera } from 'lucide-react';
 import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
 
 interface NavbarProps {
@@ -8,7 +8,7 @@ interface NavbarProps {
   onOpenScan: () => void;
 }
 
-type TabId = 'home' | 'insights' | 'analytics' | 'profile';
+type TabId = 'home' | 'analytics' | 'profile';
 
 interface NavTab {
   id: TabId;
@@ -18,7 +18,6 @@ interface NavTab {
 
 const TABS: NavTab[] = [
   { id: 'home', label: 'Home', icon: Home },
-  { id: 'insights', label: 'AI Coach', icon: Sparkles },
   { id: 'analytics', label: 'Analytics', icon: BarChart2 },
   { id: 'profile', label: 'Profile', icon: User },
 ];
@@ -27,7 +26,6 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, onOpe
   const trackRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({
     home: null,
-    insights: null,
     analytics: null,
     profile: null,
   });
@@ -38,7 +36,6 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, onOpe
   const lensOverlayRef = useRef<HTMLDivElement | null>(null);
   const iconWrapRefs = useRef<Record<TabId, HTMLDivElement | null>>({
     home: null,
-    insights: null,
     analytics: null,
     profile: null,
   });
@@ -428,7 +425,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, onOpe
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointerInteraction(e, false)}
         onPointerCancel={(e) => finishPointerInteraction(e, true)}
-        className={`relative grid grid-cols-5 items-center h-[68px] px-2 rounded-[32px] touch-none select-none ${
+        className={`relative grid grid-cols-4 items-center h-[68px] px-2 rounded-[32px] touch-none select-none ${
           isScrubbing ? 'cursor-grabbing' : 'cursor-pointer'
         }`}
       >
@@ -500,9 +497,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, onOpe
           </button>
         </div>
 
-        {/* Right Tabs */}
+        {/* Right Tab */}
         {renderTabButton(TABS[2])}
-        {renderTabButton(TABS[3])}
       </div>
     </nav>
   );

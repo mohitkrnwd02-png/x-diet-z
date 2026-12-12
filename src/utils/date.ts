@@ -13,6 +13,10 @@ export function getTodayDateKey(): string {
   return formatLocalDateKey(new Date());
 }
 
+export function getTodayLocalKey(date = new Date()): string {
+  return formatLocalDateKey(date);
+}
+
 export function parseLocalDateKey(dateKey: string): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
   if (!match) {

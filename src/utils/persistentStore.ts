@@ -9,6 +9,7 @@ import {
   LocalUserAccount,
 } from '../types';
 import { getTodayDateKey } from './date';
+import { secureGetItemSync, secureSetItemSync } from './appShield';
 
 export const X_DIET_Z_DB_NAME = 'x_diet_z_db';
 export const X_DIET_Z_DB_VERSION = 1;
@@ -450,7 +451,7 @@ function idKey(userId: string, field: string): string {
 export function writeMetaToLocalStorage(meta: XDietZMetaV1): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(X_DIET_Z_META_KEY, JSON.stringify(meta));
+    secureSetItemSync(X_DIET_Z_META_KEY, JSON.stringify(meta));
   } catch (err) {
     console.error('Error writing x_diet_z_meta_v1', err);
   }
@@ -537,7 +538,7 @@ function readLegacyMetaSnapshot(): XDietZMetaV1 | null {
 
 export function getOrInitMetaSnapshot(): XDietZMetaV1 {
   if (typeof window !== 'undefined') {
-    const existing = safeParseJson<XDietZMetaV1>(window.localStorage.getItem(X_DIET_Z_META_KEY));
+    const existing = safeParseJson<XDietZMetaV1>(secureGetItemSync(X_DIET_Z_META_KEY));
     if (
       existing &&
       typeof existing === 'object' &&

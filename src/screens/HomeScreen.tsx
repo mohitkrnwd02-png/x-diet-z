@@ -15,6 +15,7 @@ import {
   isValidDateKey,
   shiftDateKey,
 } from '../utils/date';
+import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
 import { WeightLogCard } from '../components/WeightLogCard';
 import { WaterTrackerCard } from '../components/WaterTrackerCard';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
@@ -122,6 +123,57 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     fats: number;
   } | null>(null);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const [copyToastMessage, setCopyToastMessage] = useState<string | null>(null);
+
+  const { sourceMeals, sourceLabel } = useMemo(() => {
+    const yesterdayKey = shiftDateKey(todayKey, -1);
+    const yesterdayMeals = mealsByDate[yesterdayKey] || [];
+    if (yesterdayMeals.length > 0) {
+      return { sourceMeals: yesterdayMeals, sourceLabel: 'yesterday' };
+    }
+    for (let i = 2; i <= 7; i++) {
+      const pastKey = shiftDateKey(todayKey, -i);
+      const pastMeals = mealsByDate[pastKey] || [];
+      if (pastMeals.length > 0) {
+        return { sourceMeals: pastMeals, sourceLabel: formatDateLabel(pastKey, todayKey) };
+      }
+    }
+    return { sourceMeals: [], sourceLabel: 'yesterday' };
+  }, [mealsByDate, todayKey]);
+
+  const handleCopyYesterdayPlan = () => {
+    if (sourceMeals.length === 0) return;
+    void playPureDewPluck('tab');
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(12);
+      } catch {
+        // Ignore
+      }
+    }
+
+    for (const meal of sourceMeals) {
+      onSaveMealForDate({
+        date: selectedDate,
+        category: meal.category,
+        foodName: meal.foodName,
+        weightGrams: meal.weightGrams,
+        calories: meal.calories,
+        protein: meal.protein,
+        carbs: meal.carbs,
+        fats: meal.fats,
+        ingredients: meal.ingredients ? [...meal.ingredients] : undefined,
+        ingredientItems: meal.ingredientItems ? meal.ingredientItems.map(item => ({ ...item })) : undefined,
+        healthTips: meal.healthTips,
+        thumbnailDataUrl: meal.thumbnailDataUrl,
+        imageUrl: meal.imageUrl,
+        isCompleted: false,
+      });
+    }
+
+    setCopyToastMessage(`Copied ${sourceMeals.length} meals from ${sourceLabel} as Planned`);
+    setTimeout(() => setCopyToastMessage(null), 3500);
+  };
 
   // Date-indexed lookup for active selectedDate
   const todayMeals = mealsByDate[selectedDate] || [];
@@ -659,6 +711,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                {selectedDate === todayKey && todayMeals.length > 0 && sourceMeals.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleCopyYesterdayPlan}
+                    className="glass-btn-silver text-xs font-semibold flex items-center gap-1.5 py-1.5 px-3 rounded-xl"
+                  >
+                    <span>↻ Copy Yesterday ({sourceMeals.length})</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onOpenRecipeBuilder}
@@ -674,6 +735,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </button>
               </div>
             </div>
+
+            {selectedDate === todayKey && todayMeals.length === 0 && sourceMeals.length > 0 && (
+              <SpecularGlassCard className="rounded-2xl p-4 bg-[#101014]/80 border border-[#D41514]/35 space-y-3 mb-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#CDCBCA] flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-[#D41514]" />
+                      <span>Start Today Fast</span>
+                    </h3>
+                    <p className="text-xs text-[#8E8D8C] mt-0.5 tabular-nums">
+                      {sourceMeals.length} meals · {summarizeMeals(sourceMeals).calories} kcal from {sourceLabel}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyYesterdayPlan}
+                    className="glass-btn-crimson px-4 py-2 rounded-full text-xs font-semibold text-white shadow-[0_0_16px_rgba(212,21,20,0.35)] shrink-0 flex items-center gap-1.5"
+                  >
+                    <span>↻ Copy Yesterday&apos;s Plan</span>
+                  </button>
+                </div>
+              </SpecularGlassCard>
+            )}
+
+            {copyToastMessage && (
+              <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[70] pointer-events-none px-4 py-2.5 rounded-full text-xs font-medium tracking-tight text-[#CDCBCA] whitespace-nowrap shadow-[0_12px_32px_rgba(0,0,0,0.65)] bg-[#0e0e11]/90 backdrop-blur-2xl border border-[#CDCBCA]/30">
+                {copyToastMessage}
+              </div>
+            )}
 
             {todayMeals.length === 0 && (
               <SpecularGlassCard className="rounded-2xl p-5 text-center">
