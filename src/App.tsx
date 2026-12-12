@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
 import {
   UserProfile,
   MealItem,
@@ -37,21 +37,44 @@ import {
 } from './utils/persistentStore';
 import { getTodayDateKey, getTodayLocalKey } from './utils/date';
 import { applyCalorieAdjustment, calculateAtwaterCalories, round1 } from './utils/nutrition';
-import { OnboardingScreen } from './screens/OnboardingScreen';
 import { HomeScreen } from './screens/HomeScreen';
-import { AnalyticsScreen } from './screens/AnalyticsScreen';
-import { ProfileScreen } from './screens/ProfileScreen';
-import { RecipeBuilderScreen } from './screens/RecipeBuilderScreen';
 import { Navbar } from './components/Navbar';
-import { ScanModal } from './components/ScanModal';
-import { QuickAddModal } from './components/QuickAddModal';
-import { EditTargetsModal } from './components/EditTargetsModal';
-import { PastHistoryModal } from './components/PastHistoryModal';
-import { ApiKeyModal } from './components/ApiKeyModal';
 import { HydrationPromptBanner } from './components/HydrationPromptBanner';
 import { AuthScreen, getStoredSession, saveStoredSession, clearStoredSession, SessionState } from './components/AuthScreen';
-import { UpdateModal, checkForUpdates } from './components/UpdateModal';
 import { useGlobalDepthCascade } from './utils/depthCascade';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+
+const OnboardingScreen = lazy(() =>
+  import('./screens/OnboardingScreen').then((m) => ({ default: m.OnboardingScreen }))
+);
+const AnalyticsScreen = lazy(() =>
+  import('./screens/AnalyticsScreen').then((m) => ({ default: m.AnalyticsScreen }))
+);
+const ProfileScreen = lazy(() =>
+  import('./screens/ProfileScreen').then((m) => ({ default: m.ProfileScreen }))
+);
+const RecipeBuilderScreen = lazy(() =>
+  import('./screens/RecipeBuilderScreen').then((m) => ({ default: m.RecipeBuilderScreen }))
+);
+const ScanModal = lazy(() =>
+  import('./components/ScanModal').then((m) => ({ default: m.ScanModal }))
+);
+const QuickAddModal = lazy(() =>
+  import('./components/QuickAddModal').then((m) => ({ default: m.QuickAddModal }))
+);
+const EditTargetsModal = lazy(() =>
+  import('./components/EditTargetsModal').then((m) => ({ default: m.EditTargetsModal }))
+);
+const PastHistoryModal = lazy(() =>
+  import('./components/PastHistoryModal').then((m) => ({ default: m.PastHistoryModal }))
+);
+const ApiKeyModal = lazy(() =>
+  import('./components/ApiKeyModal').then((m) => ({ default: m.ApiKeyModal }))
+);
+const UpdateModal = lazy(() =>
+  import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
+);
 
 type OverlayId = 'scan' | 'quickAdd' | 'editTargets' | 'history' | 'apiKey';
 
@@ -68,14 +91,24 @@ export default function App() {
 
   const [latestRelease, setLatestRelease] = useState<any | null>(null);
 
+  // Defer background GitHub Releases update check by 1500ms so initial Auth/Dashboard UI paints immediately
   useEffect(() => {
-    if (typeof navigator !== 'undefined' && navigator.onLine) {
-      void checkForUpdates(false).then((res) => {
-        if (res.hasUpdate && res.release) {
-          setLatestRelease(res.release);
-        }
-      });
-    }
+    if (typeof navigator === 'undefined' || !navigator.onLine) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void import('./components/UpdateModal')
+        .then(({ checkForUpdates }) => checkForUpdates(false))
+        .then((res) => {
+          if (!cancelled && res.hasUpdate && res.release) {
+            setLatestRelease(res.release);
+          }
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   const isStorageReadyRef = useRef<boolean>(true);
@@ -150,11 +183,28 @@ export default function App() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
 
-  // History API synchronization refs (modals take priority over tabs)
+  // History API & Capacitor hardware back synchronization refs (modals take priority over tabs)
   const currentTabRef = useRef<string>(currentTab);
   currentTabRef.current = currentTab;
   const onboardingCompleteRef = useRef<boolean>(onboardingComplete);
   onboardingCompleteRef.current = onboardingComplete;
+  const isAuthenticatedRef = useRef<boolean>(session.isAuthenticated);
+  isAuthenticatedRef.current = session.isAuthenticated;
+  const isScanOpenRef = useRef<boolean>(isScanOpen);
+  isScanOpenRef.current = isScanOpen;
+  const isQuickAddOpenRef = useRef<boolean>(isQuickAddOpen);
+  isQuickAddOpenRef.current = isQuickAddOpen;
+  const isEditTargetsOpenRef = useRef<boolean>(isEditTargetsOpen);
+  isEditTargetsOpenRef.current = isEditTargetsOpen;
+  const isHistoryOpenRef = useRef<boolean>(isHistoryOpen);
+  isHistoryOpenRef.current = isHistoryOpen;
+  const isApiKeyModalOpenRef = useRef<boolean>(isApiKeyModalOpen);
+  isApiKeyModalOpenRef.current = isApiKeyModalOpen;
+  const latestReleaseRef = useRef<any | null>(latestRelease);
+  latestReleaseRef.current = latestRelease;
+  const hydrationPromptVisibleRef = useRef<boolean>(hydrationPromptVisible);
+  hydrationPromptVisibleRef.current = hydrationPromptVisible;
+
   const overlayStackRef = useRef<OverlayId[]>([]);
   const tabEntryPushedRef = useRef<boolean>(false);
   const pendingBackStepsRef = useRef<number>(0);
@@ -172,6 +222,19 @@ export default function App() {
       window.clearTimeout(exitToastTimerRef.current);
       exitToastTimerRef.current = null;
     }
+  }, []);
+
+  const armExitToast = useCallback(() => {
+    exitArmedUntilRef.current = Date.now() + 2000;
+    setExitToastVisible(true);
+    if (exitToastTimerRef.current !== null) {
+      window.clearTimeout(exitToastTimerRef.current);
+    }
+    exitToastTimerRef.current = window.setTimeout(() => {
+      exitArmedUntilRef.current = 0;
+      setExitToastVisible(false);
+      exitToastTimerRef.current = null;
+    }, 2000);
   }, []);
 
   const scheduleHistoryPop = useCallback((steps = 1) => {
@@ -279,7 +342,66 @@ export default function App() {
     [clearExitToast, scheduleHistoryPop]
   );
 
-  // Initialize base/guard history state and handle hardware/browser Back button (popstate)
+  const tryCloseTopOverlay = useCallback(
+    (syncHistoryPop: boolean): boolean => {
+      // Top-priority system/nested modals first
+      if (isApiKeyModalOpenRef.current) {
+        if (syncHistoryPop) {
+          closeOverlayWithHistorySync('apiKey');
+        } else {
+          const idx = overlayStackRef.current.lastIndexOf('apiKey');
+          if (idx !== -1) overlayStackRef.current.splice(idx, 1);
+          closeOverlayStateOnly('apiKey');
+        }
+        return true;
+      }
+
+      if (latestReleaseRef.current !== null) {
+        setLatestRelease(null);
+        return true;
+      }
+
+      if (typeof window !== 'undefined') {
+        const closeEvent = new CustomEvent('xdietz:close-overlay', { cancelable: true });
+        window.dispatchEvent(closeEvent);
+        if (closeEvent.defaultPrevented) {
+          return true;
+        }
+      }
+
+      if (overlayStackRef.current.length > 0) {
+        const topOverlay = overlayStackRef.current.pop()!;
+        if (syncHistoryPop) {
+          scheduleHistoryPop(1);
+        }
+        closeOverlayStateOnly(topOverlay);
+        return true;
+      }
+
+      const fallbackOverlays: Array<[boolean, OverlayId]> = [
+        [isScanOpenRef.current, 'scan'],
+        [isQuickAddOpenRef.current, 'quickAdd'],
+        [isEditTargetsOpenRef.current, 'editTargets'],
+        [isHistoryOpenRef.current, 'history'],
+      ];
+      for (const [isOpenFlag, id] of fallbackOverlays) {
+        if (isOpenFlag) {
+          closeOverlayStateOnly(id);
+          return true;
+        }
+      }
+
+      if (hydrationPromptVisibleRef.current) {
+        setHydrationPromptVisible(false);
+        return true;
+      }
+
+      return false;
+    },
+    [closeOverlayStateOnly, closeOverlayWithHistorySync, scheduleHistoryPop]
+  );
+
+  // Initialize base/guard history state and handle browser Back button (popstate)
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -300,15 +422,19 @@ export default function App() {
         return;
       }
 
-      // 1. Highest Priority: Close top-most active modal/overlay without exiting app
-      if (overlayStackRef.current.length > 0) {
-        const topOverlay = overlayStackRef.current.pop()!;
-        closeOverlayStateOnly(topOverlay);
+      // 1. Highest Priority: Close top-most active modal/overlay/alert without exiting app
+      if (tryCloseTopOverlay(false)) {
+        clearExitToast();
         return;
       }
 
-      // 2. Second Priority: If on any non-home tab, navigate back to Home tab
-      if (currentTabRef.current !== 'home') {
+      // 2. Second Priority: If authenticated & onboarded on any non-home tab, navigate back to Home tab
+      if (
+        isAuthenticatedRef.current &&
+        onboardingCompleteRef.current &&
+        currentTabRef.current !== 'home'
+      ) {
+        clearExitToast();
         tabEntryPushedRef.current = false;
         setCurrentTab('home');
         return;
@@ -323,11 +449,7 @@ export default function App() {
         return;
       }
 
-      // 3. Double-Back-to-Exit Guard on Home Screen
-      if (!onboardingCompleteRef.current) {
-        return;
-      }
-
+      // 3. Double-Back-to-Exit Guard on Root Screen (Home, Onboarding, or Auth)
       const now = Date.now();
       if (exitArmedUntilRef.current > now) {
         clearExitToast();
@@ -341,17 +463,7 @@ export default function App() {
         return;
       }
 
-      exitArmedUntilRef.current = now + 2000;
-      setExitToastVisible(true);
-      if (exitToastTimerRef.current !== null) {
-        window.clearTimeout(exitToastTimerRef.current);
-      }
-      exitToastTimerRef.current = window.setTimeout(() => {
-        exitArmedUntilRef.current = 0;
-        setExitToastVisible(false);
-        exitToastTimerRef.current = null;
-      }, 2000);
-
+      armExitToast();
       window.history.pushState({ tab: 'home', exitGuard: true }, '');
     };
 
@@ -363,7 +475,69 @@ export default function App() {
         exitToastTimerRef.current = null;
       }
     };
-  }, [clearExitToast, closeOverlayStateOnly]);
+  }, [armExitToast, clearExitToast, tryCloseTopOverlay]);
+
+  // Native Android hardware back-button listener via @capacitor/app (safely guarded on web browsers)
+  useEffect(() => {
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+    let cancelled = false;
+
+    try {
+      if (typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform()) {
+        void CapacitorApp.addListener('backButton', () => {
+          // 1. Close Open Overlays First
+          if (tryCloseTopOverlay(true)) {
+            clearExitToast();
+            return;
+          }
+
+          // 2. Return to Home Tab Second
+          if (
+            isAuthenticatedRef.current &&
+            onboardingCompleteRef.current &&
+            currentTabRef.current !== 'home'
+          ) {
+            clearExitToast();
+            navigateToTab('home');
+            return;
+          }
+
+          // 3. Double-Back to Exit on Root Screen (Home/Dashboard, Onboarding, or Auth)
+          const now = Date.now();
+          if (exitArmedUntilRef.current > now) {
+            clearExitToast();
+            try {
+              void CapacitorApp.exitApp();
+            } catch {
+              // Ignore if native exitApp fails
+            }
+            return;
+          }
+
+          armExitToast();
+        })
+          .then((handle) => {
+            if (cancelled) {
+              void handle.remove().catch(() => {});
+            } else {
+              listenerHandle = handle;
+            }
+          })
+          .catch(() => {
+            // Safe no-op on non-native environments
+          });
+      }
+    } catch {
+      // Safe no-op when Capacitor runtime is absent (e.g. standard web browser)
+    }
+
+    return () => {
+      cancelled = true;
+      if (listenerHandle) {
+        void listenerHandle.remove().catch(() => {});
+      }
+    };
+  }, [armExitToast, clearExitToast, navigateToTab, tryCloseTopOverlay]);
 
   const openQuickAddModal = useCallback(() => {
     setQuickAddMode('meal');
@@ -437,10 +611,13 @@ export default function App() {
     isStorageReadyRef.current = true;
   }, []);
 
-  // Request durable browser storage & hydrate active user dataset from IndexedDB (`x_diet_z_db`)
+  // Hydrate active user dataset from IndexedDB (`x_diet_z_db`) and defer durable storage request
   useEffect(() => {
-    void requestPersistentStorage();
     void hydrateUserById(initialBoot.activeUserId);
+    const storageTimer = window.setTimeout(() => {
+      void requestPersistentStorage();
+    }, 1500);
+    return () => window.clearTimeout(storageTimer);
   }, [hydrateUserById, initialBoot.activeUserId]);
 
   // Detect midnight / new calendar day rollover cleanly across app load, visibility, focus & intervals
@@ -919,12 +1096,40 @@ export default function App() {
     setSession({ isAuthenticated: false, activeUserId: '', username: '' });
   };
 
+  const exitToastPill = exitToastVisible ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[80] pointer-events-none px-4 py-2.5 rounded-full text-xs font-medium tracking-tight text-[#CDCBCA] whitespace-nowrap shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
+      style={{
+        background: 'rgba(14, 14, 17, 0.82)',
+        backdropFilter: 'blur(24px)',
+        WebkitBackdropFilter: 'blur(24px)',
+        border: '1px solid rgba(205, 203, 202, 0.25)',
+      }}
+    >
+      Press back again to exit
+    </div>
+  ) : null;
+
   if (!session.isAuthenticated) {
-    return <AuthScreen onLoginSuccess={handleLoginSuccess} />;
+    return (
+      <>
+        <AuthScreen onLoginSuccess={handleLoginSuccess} />
+        {exitToastPill}
+      </>
+    );
   }
 
   if (!onboardingComplete) {
-    return <OnboardingScreen initialProfile={profile} onComplete={handleCompleteOnboarding} />;
+    return (
+      <>
+        <Suspense fallback={<div className="min-h-screen bg-[#080808]" />}>
+          <OnboardingScreen initialProfile={profile} onComplete={handleCompleteOnboarding} />
+        </Suspense>
+        {exitToastPill}
+      </>
+    );
   }
 
   return (
@@ -1004,66 +1209,58 @@ export default function App() {
           />
         )}
         {currentTab === 'analytics' && (
-          <AnalyticsScreen
-            profile={profile}
-            meals={allMeals}
-            onSelectDate={(dateKey) => {
-              setSelectedDate(dateKey);
-              navigateToTab('home');
-            }}
-            onOpenApiKeyModal={openApiKeyModal}
-          />
+          <Suspense fallback={null}>
+            <AnalyticsScreen
+              profile={profile}
+              meals={allMeals}
+              onSelectDate={(dateKey) => {
+                setSelectedDate(dateKey);
+                navigateToTab('home');
+              }}
+              onOpenApiKeyModal={openApiKeyModal}
+            />
+          </Suspense>
         )}
         {currentTab === 'profile' && (
-          <ProfileScreen
-            profile={profile}
-            setProfile={setProfile}
-            accounts={accounts}
-            activeProfileId={activeProfileId}
-            totalMeals={allMeals.length}
-            totalPresets={presets.length}
-            onSwitchProfile={handleSwitchProfile}
-            onCreateProfile={handleCreateProfile}
-            onDeleteProfile={handleDeleteProfile}
-            onResetOnboarding={handleResetOnboarding}
-            onOpenEditTargets={openEditTargetsModal}
-            onDataRestored={handleDataRestored}
-            onResetAllData={handleResetAllData}
-            onOpenApiKeyModal={openApiKeyModal}
-            onLogout={handleLogout}
-          />
+          <Suspense fallback={null}>
+            <ProfileScreen
+              profile={profile}
+              setProfile={setProfile}
+              accounts={accounts}
+              activeProfileId={activeProfileId}
+              totalMeals={allMeals.length}
+              totalPresets={presets.length}
+              onSwitchProfile={handleSwitchProfile}
+              onCreateProfile={handleCreateProfile}
+              onDeleteProfile={handleDeleteProfile}
+              onResetOnboarding={handleResetOnboarding}
+              onOpenEditTargets={openEditTargetsModal}
+              onDataRestored={handleDataRestored}
+              onResetAllData={handleResetAllData}
+              onOpenApiKeyModal={openApiKeyModal}
+              onLogout={handleLogout}
+            />
+          </Suspense>
         )}
         {currentTab === 'recipes' && (
-          <RecipeBuilderScreen
-            presets={presets}
-            meals={allMeals}
-            recipes={recipes}
-            targetDate={selectedDate}
-            onSaveRecipe={handleSaveRecipe}
-            onDeleteRecipe={handleDeleteRecipe}
-            onLogMeal={handleSaveMeal}
-            onSavePreset={handleSavePreset}
-            onBack={() => navigateToTab('home')}
-          />
+          <Suspense fallback={null}>
+            <RecipeBuilderScreen
+              presets={presets}
+              meals={allMeals}
+              recipes={recipes}
+              targetDate={selectedDate}
+              onSaveRecipe={handleSaveRecipe}
+              onDeleteRecipe={handleDeleteRecipe}
+              onLogMeal={handleSaveMeal}
+              onSavePreset={handleSavePreset}
+              onBack={() => navigateToTab('home')}
+            />
+          </Suspense>
         )}
       </main>
 
       {/* Double-Back-to-Exit Toast Pill above Bottom Navigation Dock */}
-      {exitToastVisible && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[60] pointer-events-none px-4 py-2.5 rounded-full text-xs font-medium tracking-tight text-[#CDCBCA] whitespace-nowrap shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
-          style={{
-            background: 'rgba(14, 14, 17, 0.82)',
-            backdropFilter: 'blur(24px)',
-            WebkitBackdropFilter: 'blur(24px)',
-            border: '1px solid rgba(205, 203, 202, 0.25)',
-          }}
-        >
-          Press back again to exit x Diet z
-        </div>
-      )}
+      {exitToastPill}
 
       {/* Bottom Navigation (strictly untouched) */}
       <Navbar
@@ -1072,56 +1269,78 @@ export default function App() {
         onOpenScan={handleOpenStandardScan}
       />
 
-      {/* Modals */}
-      <ScanModal
-        isOpen={isScanOpen}
-        onClose={() => closeOverlayWithHistorySync('scan')}
-        onSaveMeal={handleSaveMeal}
-        onSavePreset={handleSavePreset}
-        onOpenApiKeyModal={openApiKeyModal}
-        onUseManualMacros={handleSwitchScanToManualMacros}
-        initialTextQuery={quickTextQuery}
-        targetDate={selectedDate}
-      />
+      {/* Lazy-Loaded Modals (mounted only when active to keep cold-start JS minimal) */}
+      {isScanOpen && (
+        <Suspense fallback={null}>
+          <ScanModal
+            isOpen={isScanOpen}
+            onClose={() => closeOverlayWithHistorySync('scan')}
+            onSaveMeal={handleSaveMeal}
+            onSavePreset={handleSavePreset}
+            onOpenApiKeyModal={openApiKeyModal}
+            onUseManualMacros={handleSwitchScanToManualMacros}
+            initialTextQuery={quickTextQuery}
+            targetDate={selectedDate}
+          />
+        </Suspense>
+      )}
 
-      <QuickAddModal
-        isOpen={isQuickAddOpen}
-        onClose={() => closeOverlayWithHistorySync('quickAdd')}
-        onAddMeal={handleSaveMeal}
-        onSavePreset={handleSavePreset}
-        onOpenApiKeyModal={openApiKeyModal}
-        targetDate={selectedDate}
-        mode={quickAddMode}
-        initialEntryMode={quickAddInitialEntryMode}
-      />
+      {isQuickAddOpen && (
+        <Suspense fallback={null}>
+          <QuickAddModal
+            isOpen={isQuickAddOpen}
+            onClose={() => closeOverlayWithHistorySync('quickAdd')}
+            onAddMeal={handleSaveMeal}
+            onSavePreset={handleSavePreset}
+            onOpenApiKeyModal={openApiKeyModal}
+            targetDate={selectedDate}
+            mode={quickAddMode}
+            initialEntryMode={quickAddInitialEntryMode}
+          />
+        </Suspense>
+      )}
 
-      <EditTargetsModal
-        isOpen={isEditTargetsOpen}
-        onClose={() => closeOverlayWithHistorySync('editTargets')}
-        profile={profile}
-        onSaveProfile={(updated) => setProfile(updated)}
-      />
+      {isEditTargetsOpen && (
+        <Suspense fallback={null}>
+          <EditTargetsModal
+            isOpen={isEditTargetsOpen}
+            onClose={() => closeOverlayWithHistorySync('editTargets')}
+            profile={profile}
+            onSaveProfile={(updated) => setProfile(updated)}
+          />
+        </Suspense>
+      )}
 
-      <PastHistoryModal
-        isOpen={isHistoryOpen}
-        onClose={() => closeOverlayWithHistorySync('history')}
-        mealsByDate={mealsByDate}
-        waterLogs={waterLogs}
-        calorieTarget={profile.calorieTarget}
-        selectedDate={selectedDate}
-        onSelectDate={(dateKey) => {
-          setSelectedDate(dateKey);
-          navigateToTab('home');
-        }}
-      />
+      {isHistoryOpen && (
+        <Suspense fallback={null}>
+          <PastHistoryModal
+            isOpen={isHistoryOpen}
+            onClose={() => closeOverlayWithHistorySync('history')}
+            mealsByDate={mealsByDate}
+            waterLogs={waterLogs}
+            calorieTarget={profile.calorieTarget}
+            selectedDate={selectedDate}
+            onSelectDate={(dateKey) => {
+              setSelectedDate(dateKey);
+              navigateToTab('home');
+            }}
+          />
+        </Suspense>
+      )}
 
-      <ApiKeyModal
-        isOpen={isApiKeyModalOpen}
-        onClose={() => closeOverlayWithHistorySync('apiKey')}
-      />
+      {isApiKeyModalOpen && (
+        <Suspense fallback={null}>
+          <ApiKeyModal
+            isOpen={isApiKeyModalOpen}
+            onClose={() => closeOverlayWithHistorySync('apiKey')}
+          />
+        </Suspense>
+      )}
 
       {latestRelease && (
-        <UpdateModal release={latestRelease} onDismiss={() => setLatestRelease(null)} />
+        <Suspense fallback={null}>
+          <UpdateModal release={latestRelease} onDismiss={() => setLatestRelease(null)} />
+        </Suspense>
       )}
     </div>
   );

@@ -162,6 +162,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
   }, []);
 
   useEffect(() => {
+    const handleCloseOverlay = (e: Event) => {
+      if (forgotPasswordMode) {
+        e.preventDefault();
+        setForgotPasswordMode(false);
+        setForgotVerified(false);
+        setErrorMessage(null);
+      }
+    };
+    window.addEventListener('xdietz:close-overlay', handleCloseOverlay);
+    return () => window.removeEventListener('xdietz:close-overlay', handleCloseOverlay);
+  }, [forgotPasswordMode]);
+
+  useEffect(() => {
     if (lockoutUntil <= Date.now()) return;
     const interval = setInterval(() => {
       const remaining = Math.ceil((lockoutUntil - Date.now()) / 1000);

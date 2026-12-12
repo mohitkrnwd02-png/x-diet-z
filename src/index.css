@@ -420,8 +420,57 @@ input[type='date']::-webkit-calendar-picker-indicator {
   animation: hud-scan-sweep 2.8s ease-in-out infinite;
 }
 
+@keyframes neural-radar-sweep {
+  from {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+}
+
+@keyframes neural-radar-reverse {
+  from {
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+  to {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes neural-blip-flare {
+  0%,
+  18%,
+  100% {
+    opacity: 0.45;
+    transform: translate3d(0, 0, 0) scale(0.96);
+  }
+  8% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.06);
+  }
+}
+
+.neural-radar-sweep {
+  will-change: transform;
+  animation: neural-radar-sweep 2.4s linear infinite;
+}
+
+.neural-radar-ring-reverse {
+  will-change: transform;
+  animation: neural-radar-reverse 14s linear infinite;
+}
+
+.neural-blip-tag {
+  will-change: transform, opacity;
+  animation: neural-blip-flare 2.4s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .hud-scan-beam {
+  .hud-scan-beam,
+  .neural-radar-sweep,
+  .neural-radar-ring-reverse,
+  .neural-blip-tag {
     animation: none;
   }
 }

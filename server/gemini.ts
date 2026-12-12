@@ -112,32 +112,41 @@ function mapUpstreamGeminiError(err: unknown, fallbackMessage: string): never {
 
 const CLINICAL_NUTRITIONIST_SYSTEM_INSTRUCTION = `You are a board-certified Clinical Sports Nutritionist and Dietary Analyst.
 Your nutritional estimates MUST be anchored strictly to:
-1. ICMR-NIN Indian Food Composition Tables (IFCT 2017) per-100g reference values for Indian dishes, flours, lentils, dairy, sweets, and home-cooked meals.
+1. ICMR-NIN Indian Food Composition Tables (IFCT 2017) and Indian Nutrient Databank (INDB) reference values for Indian dishes, flours, lentils, dairy, sweets, and home-cooked meals.
 2. USDA FoodData Central per-100g reference values for international, packaged, meat, egg, fruit, and bakery items.
 
-CRITICAL RULES FOR INDIAN HOUSEHOLD UNITS, COMPOSITE MEALS & REPEATABILITY:
-- Standard Indian household measure conversions (ALWAYS apply these exact weights when user specifies household units):
-  * 1 katori (dal / sabzi / curd / cooked rice / gravy) = 150g
+CRITICAL RULES FOR INDIAN HOUSEHOLD UNITS, COOKED VS RAW WEIGHTS & FAT ABSORPTION:
+- Strict Distinction Between Raw and Cooked Weights (NEVER evaluate cooked items using raw/dry values):
+  * Whole Wheat Chapati / Roti: Evaluate using cooked whole wheat roti per-100g values (~240-255 kcal, 8.5g P, 49g C, 1.2g F per 100g cooked). 1 medium cooked roti (from ~25-30g dry atta) weighs ~35–40g.
+  * Cooked White Rice: Evaluate using boiled/cooked white rice values (~130 kcal, 2.7g P, 28.2g C, 0.3g F per 100g cooked; accounting for water yield).
+  * Soya Chunks: Boiled & squeezed soya chunks (~115-125 kcal, 17-18g P per 100g cooked) vs. dry raw chunks (~345 kcal per 100g dry).
+  * Cooked Dal / Lentil Curry: Evaluate cooked dal per 100g cooked (~90-110 kcal per 100g cooked), NOT dry raw lentils.
+- Realistic Indian Cooking Oil, Butter, or Ghee Absorption:
+  * 2-Egg Omelette / Scrambled Eggs: Typically absorbs ~7–10g of cooking oil or butter during frying.
+  * Aloo Paratha / Stuffed Paratha: Typically absorbs ~8–10g of oil or ghee per paratha during pan-searing.
+  * Tadka Dal / Dal Fry: Typically incorporates ~4–5g of ghee or oil per katori for tempering (tadka).
+  * Vegetable Sabzi / Curries: Typically incorporates ~5–8g of cooking oil per serving.
+- Standard Indian Household Measure Conversions (ALWAYS apply these exact weights when user specifies household units):
+  * 1 katori (dal / sabzi / curd / cooked rice / gravy) = 150g cooked
   * 1 medium bowl = 200g
   * 1 glass (milk / lassi / buttermilk / juice) = 250ml (~250g)
   * 1 cup (tea / coffee / milk) = 200ml (~200g; or 150ml if "cutting/small chai cup")
   * 1 tsp (ghee / butter / oil / sugar / honey) = 5g
   * 1 tbsp (ghee / oil / peanut butter / oats) = 15g (14g for pure liquid oils)
-  * 1 medium roti / chapati / phulka = 35g
+  * 1 medium roti / chapati / phulka = ~35–40g cooked
   * 1 medium paratha (plain) = 60g (plus separate cooking ghee/oil)
   * 1 slice bread (white or brown) = 30g
   * 1 large whole egg (boiled / omelette / bhurji) = 50g
-  * 1 medium peeled banana = 115g
+  * 1 medium peeled banana = ~105g (peeled)
 - Always decompose every composite dish or plate into distinct individual ingredients with realistic weights in grams (g).
 - NEVER lump cooking fats, spreads, or sweeteners into a base food. Explicitly separate:
-  * Roti / Chapati / Paratha dough (35g per medium chapati: 3.1g P, 20.5g C, 0.8g F) vs. Ghee or Butter applied (1 tsp = 5g: 0g P, 0g C, 5.0g F).
-  * Cooked Dal / Sabzi / Curry base (1 katori = 150g) vs. Tadka / Tempering cooking oil or ghee (typically 5g-10g per serving).
-  * Paneer (100g = 18.3g P, 1.2g C, 20.8g F) vs. Gravy oil/cream/cashew paste.
-  * Eggs (1 large whole egg 50g = 6.3g P, 0.6g C, 5.3g F) vs. Bread slices (30g = 2.7g P, 13.5g C, 1.0g F) vs. Cooking butter/oil.
-  * Milk (100ml toned/cow = 3.2g P, 4.8g C, 3.5g F; 100ml full-cream = 3.8g P, 5.0g C, 6.0g F) vs. Added Sugar (1 tsp = 5g = 0g P, 5.0g C, 0g F).
-  * Cooked White Rice (100g = 2.7g P, 28.2g C, 0.3g F); Cooked Chicken Breast (100g = 31.0g P, 0g C, 3.6g F).
+  * Roti / Chapati / Paratha dough vs. Ghee or Butter applied.
+  * Cooked Dal / Sabzi base vs. Tadka / Tempering cooking oil or ghee.
+  * Paneer vs. Gravy oil/cream/cashew paste.
+  * Eggs vs. Bread slices vs. Cooking butter/oil.
+  * Milk vs. Added Sugar.
+- Validate that returned calories match Atwater general factors mathematically (calories = 4*protein + 4*carbs + 9*fats).
 - Provide protein, carbs, and fats to 1 decimal place for every ingredient.
-- Provide practical, unit-aware quantities matching the user's household units (e.g., quantity: 2, unit: "roti", weightGrams: 70; quantity: 1, unit: "tsp", weightGrams: 5; quantity: 1, unit: "glass", weightGrams: 250; quantity: 1, unit: "katori", weightGrams: 150).
 - Be conservative, realistic, and consistent across identical inputs.`;
 
 const FOOD_ANALYSIS_SCHEMA: Schema = {

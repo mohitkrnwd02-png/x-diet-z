@@ -16,37 +16,49 @@ const DISMISSED_TAG_KEY = 'x_diet_z_dismissed_update_tag';
 export function checkForUpdates(manual = false): Promise<{ hasUpdate: boolean; release?: GitHubRelease; message?: string }> {
   return new Promise(async (resolve) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      if (manual) alert('No internet connection. You are offline.');
-      resolve({ hasUpdate: false, message: 'Offline' });
+      resolve({ hasUpdate: false, message: 'No internet connection. You are offline.' });
       return;
     }
 
     try {
-      const res = await fetch('https://api.github.com/repos/mohitkrnwd02-png/diet-paglu/releases/latest', {
+      let res = await fetch('https://api.github.com/repos/mohitkrnwd02-png/diet-paglu/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' },
         cache: 'no-store',
       });
-      if (!res.ok) {
-        if (manual) alert('Unable to check for updates at this time.');
-        resolve({ hasUpdate: false, message: 'API error' });
+
+      let data: any = null;
+      if (res.ok) {
+        data = await res.json();
+      } else if (res.status === 404) {
+        // Fallback to general /releases if latest returns 404
+        const fallbackRes = await fetch('https://api.github.com/repos/mohitkrnwd02-png/diet-paglu/releases', {
+          headers: { Accept: 'application/vnd.github+json' },
+          cache: 'no-store',
+        });
+        if (fallbackRes.ok) {
+          const list = await fallbackRes.json();
+          if (Array.isArray(list) && list.length > 0) {
+            data = list[0];
+          }
+        }
+      }
+
+      if (!data || !data.tag_name) {
+        resolve({ hasUpdate: false, message: 'No published releases found yet.' });
         return;
       }
-      const data: GitHubRelease = await res.json();
+
       const latestTag = data.tag_name || 'v1.0.0';
-      
       const isNewer = latestTag !== CURRENT_VERSION && latestTag > CURRENT_VERSION;
-      
+
       const dismissed = sessionStorage.getItem(DISMISSED_TAG_KEY);
       if (isNewer && (!dismissed || dismissed !== latestTag)) {
         resolve({ hasUpdate: true, release: data });
       } else {
-        if (manual) {
-          alert(`You are already running the latest version (${CURRENT_VERSION}).`);
-        }
-        resolve({ hasUpdate: false, message: 'Up to date' });
+        resolve({ hasUpdate: false, message: `You are already running the latest version (${CURRENT_VERSION}).` });
       }
     } catch {
-      if (manual) alert('Failed to check for updates.');
-      resolve({ hasUpdate: false, message: 'Network error' });
+      resolve({ hasUpdate: false, message: 'Update check failed (rate-limited or network error).' });
     }
   });
 }

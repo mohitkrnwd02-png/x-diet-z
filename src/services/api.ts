@@ -5,18 +5,9 @@ import {
   MealItem,
   QuickEstimateResult,
 } from '../types';
-import { getStoredGeminiApiKey } from '../utils/geminiKey';
-import {
-  GeminiDirectAuthError,
-  analyzeFoodImageDirect,
-  estimateQuickMealDirect,
-  fetchNutritionInsightsDirect,
-  lookupIngredientNutritionDirect,
-  refineFoodAnalysisDirect,
-} from './geminiDirect';
 
 export class GeminiKeyMissingError extends Error {
-  constructor(message = 'No Gemini API key is configured. Add your personal Gemini key or use Manual Macros.') {
+  constructor(message = 'No Gemini API key is configured on the server. Please check environment configuration.') {
     super(message);
     this.name = 'GeminiKeyMissingError';
   }
@@ -48,7 +39,7 @@ async function postGeminiApi<T>(
     }
     if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
       throw new GeminiKeyMissingError(
-        'Server AI endpoint unavailable on this device. Add your personal Gemini API key or switch to Manual Macros.'
+        'Server AI endpoint unavailable on this device. Please check your network connection.'
       );
     }
     throw new Error(fallbackMessage);
@@ -72,7 +63,7 @@ async function postGeminiApi<T>(
       /not configured|GEMINI_API_KEY|API_KEY_INVALID/i.test(serverMsg)
     ) {
       throw new GeminiKeyMissingError(
-        'No Gemini API key configured. Add your personal Gemini API key or switch to Manual Macros.'
+        serverMsg || 'No Gemini API key configured on the server. Please configure GEMINI_API_KEY in environment variables.'
       );
     }
 
@@ -80,24 +71,6 @@ async function postGeminiApi<T>(
   }
 
   return data as T;
-}
-
-async function runWithKeyPriority<T>(
-  directFn: (userApiKey: string) => Promise<T>,
-  serverFn: () => Promise<T>
-): Promise<T> {
-  const userApiKey = getStoredGeminiApiKey();
-  if (userApiKey) {
-    try {
-      return await directFn(userApiKey);
-    } catch (err) {
-      if (err instanceof GeminiDirectAuthError) {
-        throw new GeminiKeyMissingError(err.message);
-      }
-      throw err;
-    }
-  }
-  return serverFn();
 }
 
 export async function estimateQuickMeal(
@@ -108,15 +81,11 @@ export async function estimateQuickMeal(
     throw new Error('Please enter a food name or meal description.');
   }
 
-  return runWithKeyPriority(
-    (apiKey) => estimateQuickMealDirect(apiKey, foodDescription.trim(), signal),
-    () =>
-      postGeminiApi<QuickEstimateResult>(
-        '/api/gemini/quick-estimate',
-        { foodDescription: foodDescription.trim() },
-        'Failed to estimate macros with AI.',
-        signal
-      )
+  return postGeminiApi<QuickEstimateResult>(
+    '/api/gemini/quick-estimate',
+    { foodDescription: foodDescription.trim() },
+    'Failed to estimate macros with AI.',
+    signal
   );
 }
 
@@ -128,18 +97,13 @@ export async function lookupIngredientNutrition(
     throw new Error('Please enter an ingredient or food item to add.');
   }
 
-  return runWithKeyPriority(
-    (apiKey) => lookupIngredientNutritionDirect(apiKey, itemQuery.trim(), signal),
-    async () => {
-      const result = await postGeminiApi<{ items: IngredientItem[] }>(
-        '/api/gemini/lookup-ingredient',
-        { itemQuery: itemQuery.trim() },
-        'Failed to look up ingredient nutrition.',
-        signal
-      );
-      return Array.isArray(result?.items) ? result.items : [];
-    }
+  const result = await postGeminiApi<{ items: IngredientItem[] }>(
+    '/api/gemini/lookup-ingredient',
+    { itemQuery: itemQuery.trim() },
+    'Failed to look up ingredient nutrition.',
+    signal
   );
+  return Array.isArray(result?.items) ? result.items : [];
 }
 
 export async function analyzeFoodImage(
@@ -150,17 +114,13 @@ export async function analyzeFoodImage(
     throw new Error('Please provide either an image or a food description.');
   }
 
-  return runWithKeyPriority(
-    (apiKey) => analyzeFoodImageDirect(apiKey, imageBase64 || undefined, promptText?.trim() || undefined),
-    () =>
-      postGeminiApi<FoodAnalysisResult>(
-        '/api/gemini/analyze-food',
-        {
-          imageBase64: imageBase64 || undefined,
-          promptText: promptText?.trim() || undefined,
-        },
-        'Failed to analyze food with Gemini AI.'
-      )
+  return postGeminiApi<FoodAnalysisResult>(
+    '/api/gemini/analyze-food',
+    {
+      imageBase64: imageBase64 || undefined,
+      promptText: promptText?.trim() || undefined,
+    },
+    'Failed to analyze food with Gemini AI.'
   );
 }
 
@@ -173,19 +133,14 @@ export async function refineFoodAnalysis(
     throw new Error('Please enter a refinement note or ingredient to add.');
   }
 
-  return runWithKeyPriority(
-    (apiKey) =>
-      refineFoodAnalysisDirect(apiKey, currentAnalysis, refinementNote.trim(), imageBase64 || undefined),
-    () =>
-      postGeminiApi<FoodAnalysisResult>(
-        '/api/gemini/refine-food',
-        {
-          currentAnalysis,
-          refinementNote: refinementNote.trim(),
-          imageBase64: imageBase64 || undefined,
-        },
-        'Failed to refine meal breakdown.'
-      )
+  return postGeminiApi<FoodAnalysisResult>(
+    '/api/gemini/refine-food',
+    {
+      currentAnalysis,
+      refinementNote: refinementNote.trim(),
+      imageBase64: imageBase64 || undefined,
+    },
+    'Failed to refine meal breakdown.'
   );
 }
 
@@ -194,19 +149,15 @@ export async function fetchNutritionInsights(
   loggedMeals: MealItem[],
   signal?: AbortSignal
 ): Promise<{ tips: string[] }> {
-  return runWithKeyPriority(
-    (apiKey) => fetchNutritionInsightsDirect(apiKey, userProfile, loggedMeals, signal),
-    async () => {
-      const result = await postGeminiApi<{ tips: string[] }>(
-        '/api/gemini/insights',
-        { userProfile, loggedMeals },
-        'Unable to load nutrition insights right now.',
-        signal
-      );
-
-      return {
-        tips: Array.isArray(result?.tips) ? result.tips.map((t) => String(t)) : [],
-      };
-    }
+  const result = await postGeminiApi<{ tips: string[] }>(
+    '/api/gemini/insights',
+    { userProfile, loggedMeals },
+    'Unable to load nutrition insights right now.',
+    signal
   );
+
+  return {
+    tips: Array.isArray(result?.tips) ? result.tips.map((t) => String(t)) : [],
+  };
 }
+

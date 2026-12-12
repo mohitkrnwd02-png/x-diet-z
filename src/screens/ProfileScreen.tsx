@@ -74,6 +74,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const [formData, setFormData] = useState<UserProfile>(profile);
   const [saved, setSaved] = useState(false);
+  const [updateToastMessage, setUpdateToastMessage] = useState<string | null>(null);
 
   // Multi-user profile creation/deletion state
   const [showAddProfile, setShowAddProfile] = useState(false);
@@ -789,7 +790,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           onClick={async () => {
             void playPureDewPluck('tab');
             triggerNavHaptic('tab');
-            await checkForUpdates(true);
+            const res = await checkForUpdates(true);
+            if (res.message) {
+              setUpdateToastMessage(res.message);
+              setTimeout(() => setUpdateToastMessage(null), 4000);
+            }
           }}
           className="glass-btn-silver px-4 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 text-[#CDCBCA] hover:border-[#D41514]/50"
         >
@@ -797,6 +802,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <span>Check for Updates</span>
         </button>
       </SpecularGlassCard>
+
+      {updateToastMessage && (
+        <div className="fixed bottom-6 right-6 z-50 glass-card bg-[#101014]/95 border border-[#D41514]/40 text-[#CDCBCA] px-4 py-3 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.85)] flex items-center gap-3 animate-fadeIn text-xs">
+          <Sparkles className="w-4 h-4 text-[#D41514] shrink-0" />
+          <span>{updateToastMessage}</span>
+        </div>
+      )}
 
       <div className="pt-4 flex justify-center">
         <BrandLogo

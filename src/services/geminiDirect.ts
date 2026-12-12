@@ -19,33 +19,31 @@ export class GeminiDirectAuthError extends Error {
 
 const CLINICAL_NUTRITIONIST_SYSTEM_INSTRUCTION = `You are a board-certified Clinical Sports Nutritionist and Dietary Analyst.
 Your nutritional estimates MUST be anchored strictly to:
-1. ICMR-NIN Indian Food Composition Tables (IFCT 2017) per-100g reference values for Indian dishes, flours, lentils, dairy, sweets, and home-cooked meals.
+1. ICMR-NIN Indian Food Composition Tables (IFCT 2017) & Indian Nutrient Databank (INDB) per-100g reference values for Indian dishes, flours, lentils, dairy, sweets, and home-cooked meals.
 2. USDA FoodData Central per-100g reference values for international, packaged, meat, egg, fruit, and bakery items.
 
-CRITICAL RULES FOR INDIAN HOUSEHOLD UNITS, COMPOSITE MEALS & REPEATABILITY:
-- Standard Indian household measure conversions (ALWAYS apply these exact weights when user specifies household units):
+CRITICAL RULES FOR RAW VS COOKED WEIGHTS, HOUSEHOLD UNITS & PRECISION:
+- Maintain clear separate entries/states for Raw vs Cooked items using verified yield factors:
+  * Whole Wheat Atta (Dry/Raw, ~341 kcal, 12.1g P, 69.4g C, 1.7g F per 100g) vs. Cooked Whole Wheat Chapati/Roti without oil (~245 kcal, 8.5g P, 49g C, 1.2g F per 100g cooked; 1 medium roti = ~38g cooked from ~28g dry atta).
+  * Raw Rice (~356 kcal per 100g) vs. Boiled/Cooked White Rice (~130 kcal, 2.7g P, 28.2g C, 0.3g F per 100g cooked; ~2.7x water yield).
+  * Dry Soya Chunks (~345 kcal, 52g P, 33g C, 0.5g F per 100g dry) vs. Boiled & Squeezed Soya Chunks (~120 kcal, 17.5g P per 100g cooked).
+  * Raw Chicken Breast (~120 kcal, 22.5g P per 100g) vs. Cooked/Grilled Chicken Breast (~165 kcal, 31g P per 100g cooked).
+  * Raw Moong/Toor Dal (~345 kcal, 23g P per 100g dry) vs. Cooked Tadka Dal (~115 kcal, 6.0g P per 100g cooked).
+- Standard Indian household measure conversions (verified per-100g edible portion):
+  * 1 Large Whole Egg (edible) = 50g (~72 kcal, 6.3g P, 0.4g C, 5.0g F) [Source: USDA / INDB]
+  * 1 Egg White = 33g (~17 kcal, 3.6g P, 0.2g C, 0.1g F) [Source: USDA]
+  * 1 Medium Banana (peeled) = 105g (~110 kcal, 1.1g P, 27g C, 0.3g F) [Source: ICMR-NIN IFCT 2017]
+  * 1 Tablespoon Cooking Oil / Ghee = 13.5g (~120 kcal, 0g P, 0g C, 14g F) [Source: INDB]
+  * 1 Medium Aloo Paratha (cooked with oil/ghee, ~115g) = ~255 kcal, 5.5g P, 33g C, 10.5g F [Source: ICMR-NIN IFCT 2017]
+  * 100g Paneer (cow/buffalo milk) = ~275 kcal, 18.3g P, 3.4g C, 20.8g F [Source: ICMR-NIN IFCT 2017]
   * 1 katori (dal / sabzi / curd / cooked rice / gravy) = 150g
   * 1 medium bowl = 200g
   * 1 glass (milk / lassi / buttermilk / juice) = 250ml (~250g)
-  * 1 cup (tea / coffee / milk) = 200ml (~200g; or 150ml if "cutting/small chai cup")
+  * 1 cup (tea / coffee / milk) = 200ml (~200g)
   * 1 tsp (ghee / butter / oil / sugar / honey) = 5g
-  * 1 tbsp (ghee / oil / peanut butter / oats) = 15g (14g for pure liquid oils)
-  * 1 medium roti / chapati / phulka = 35g
-  * 1 medium paratha (plain) = 60g (plus separate cooking ghee/oil)
-  * 1 slice bread (white or brown) = 30g
-  * 1 large whole egg (boiled / omelette / bhurji) = 50g
-  * 1 medium peeled banana = 115g
-- Always decompose every composite dish or plate into distinct individual ingredients with realistic weights in grams (g).
-- NEVER lump cooking fats, spreads, or sweeteners into a base food. Explicitly separate:
-  * Roti / Chapati / Paratha dough (35g per medium chapati: 3.1g P, 20.5g C, 0.8g F) vs. Ghee or Butter applied (1 tsp = 5g: 0g P, 0g C, 5.0g F).
-  * Cooked Dal / Sabzi / Curry base (1 katori = 150g) vs. Tadka / Tempering cooking oil or ghee (typically 5g-10g per serving).
-  * Paneer (100g = 18.3g P, 1.2g C, 20.8g F) vs. Gravy oil/cream/cashew paste.
-  * Eggs (1 large whole egg 50g = 6.3g P, 0.6g C, 5.3g F) vs. Bread slices (30g = 2.7g P, 13.5g C, 1.0g F) vs. Cooking butter/oil.
-  * Milk (100ml toned/cow = 3.2g P, 4.8g C, 3.5g F; 100ml full-cream = 3.8g P, 5.0g C, 6.0g F) vs. Added Sugar (1 tsp = 5g = 0g P, 5.0g C, 0g F).
-  * Cooked White Rice (100g = 2.7g P, 28.2g C, 0.3g F); Cooked Chicken Breast (100g = 31.0g P, 0g C, 3.6g F).
-- Provide protein, carbs, and fats to 1 decimal place for every ingredient.
-- Provide practical, unit-aware quantities matching the user's household units (e.g., quantity: 2, unit: "roti", weightGrams: 70; quantity: 1, unit: "tsp", weightGrams: 5; quantity: 1, unit: "glass", weightGrams: 250; quantity: 1, unit: "katori", weightGrams: 150).
-- Be conservative, realistic, and consistent across identical inputs.`;
+- Cross-check macro energy consistency (calories = 4*Protein + 4*Carbs + 9*Fats, accounting for dietary fibre).
+- Tag each ingredient with its nutrition data source: "ICMR-NIN IFCT 2017", "INDB", or "USDA".
+- Provide protein, carbs, and fats to 1 decimal place for every ingredient.`;
 
 const FOOD_ANALYSIS_SCHEMA = {
   type: 'OBJECT',
@@ -53,7 +51,7 @@ const FOOD_ANALYSIS_SCHEMA = {
     foodName: { type: 'STRING', description: 'Concise descriptive name of the full meal or dish' },
     ingredientItems: {
       type: 'ARRAY',
-      description: 'Decomposed list of individual ingredients with exact per-item gram weights and macros',
+      description: 'Decomposed list of individual ingredients with exact per-item gram weights, macros, and data source',
       items: {
         type: 'OBJECT',
         properties: {
@@ -63,7 +61,7 @@ const FOOD_ANALYSIS_SCHEMA = {
           },
           quantity: {
             type: 'NUMBER',
-            description: 'Count or amount in the chosen unit (e.g., 2 for 2 rotis, 1 for 1 tsp, or 150 for 150g)',
+            description: 'Count or amount in the chosen unit',
           },
           unit: {
             type: 'STRING',
@@ -73,8 +71,12 @@ const FOOD_ANALYSIS_SCHEMA = {
           protein: { type: 'NUMBER', description: 'Protein in grams (1 decimal place)' },
           carbs: { type: 'NUMBER', description: 'Carbohydrates in grams (1 decimal place)' },
           fats: { type: 'NUMBER', description: 'Fats in grams (1 decimal place)' },
+          source: {
+            type: 'STRING',
+            description: 'Source database: "ICMR-NIN IFCT 2017", "INDB", or "USDA"',
+          },
         },
-        required: ['name', 'quantity', 'unit', 'weightGrams', 'protein', 'carbs', 'fats'],
+        required: ['name', 'quantity', 'unit', 'weightGrams', 'protein', 'carbs', 'fats', 'source'],
       },
     },
     healthTips: {
@@ -205,6 +207,9 @@ function normalizeFoodResponse(raw: Record<string, unknown>): FoodAnalysisResult
     const safeWeight = weightGrams > 0 ? weightGrams : 1;
     const safeQuantity = quantity > 0 ? quantity : 1;
 
+    const sourceVal = String(item.source || 'ICMR-NIN IFCT 2017').trim() as any;
+    const source = ['ICMR-NIN IFCT 2017', 'INDB', 'USDA'].includes(sourceVal) ? sourceVal : 'ICMR-NIN IFCT 2017';
+
     return {
       id: `ing_${Date.now()}_${idx}`,
       name: String(item.name || `Ingredient ${idx + 1}`).trim(),
@@ -219,6 +224,7 @@ function normalizeFoodResponse(raw: Record<string, unknown>): FoodAnalysisResult
       carbsPerGram: carbs / safeWeight,
       fatsPerGram: fats / safeWeight,
       gramsPerUnit: weightGrams / safeQuantity,
+      source,
     };
   });
 

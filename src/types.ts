@@ -34,6 +34,7 @@ export interface IngredientItem {
   carbsPerGram: number;
   fatsPerGram: number;
   gramsPerUnit: number;
+  source?: 'ICMR-NIN IFCT 2017' | 'INDB' | 'USDA' | 'preset' | 'scanned' | 'custom';
 }
 
 export interface MealItem {

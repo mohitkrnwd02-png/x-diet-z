@@ -25,7 +25,22 @@ import {
   Bookmark,
   KeyRound,
   SlidersHorizontal,
+  Cpu,
 } from 'lucide-react';
+
+const NEURAL_RADAR_STEPS = [
+  { label: 'Initializing Neural Radar...', progress: 28 },
+  { label: 'Detecting food items & ingredients...', progress: 56 },
+  { label: 'Mapping macro & caloric density...', progress: 82 },
+  { label: 'Finalizing nutritional breakdown...', progress: 96 },
+] as const;
+
+const RADAR_BLIPS = [
+  { tag: 'SCANNING', top: '20%', left: '22%', delay: '0s' },
+  { tag: 'PROTEIN', top: '26%', left: '72%', delay: '0.6s' },
+  { tag: 'CARBS', top: '72%', left: '70%', delay: '1.2s' },
+  { tag: 'KCAL', top: '70%', left: '24%', delay: '1.8s' },
+] as const;
 
 interface ScanModalProps {
   isOpen: boolean;
@@ -63,6 +78,10 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   const [mealCategory, setMealCategory] = useState<MealCategory>('Lunch');
   const [presetSaved, setPresetSaved] = useState(false);
   const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
+  const [radarStep, setRadarStep] = useState(0);
+  const [showRadar, setShowRadar] = useState(false);
+  const [radarFadingOut, setRadarFadingOut] = useState(false);
+  const radarFadeTimerRef = useRef<number | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -91,6 +110,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setMissingKeyPrompt(false);
       setPresetSaved(false);
       setWeightDrafts({});
+      setShowRadar(false);
+      setRadarFadingOut(false);
+      setRadarStep(0);
+      if (radarFadeTimerRef.current !== null) {
+        window.clearTimeout(radarFadeTimerRef.current);
+        radarFadeTimerRef.current = null;
+      }
       stopCamera();
       return;
     }
@@ -102,6 +128,43 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       runTextAnalysis(trimmed);
     }
   }, [isOpen, initialTextQuery]);
+
+  // Cycle Neural Radar status headlines every 1.5s while analyzing
+  useEffect(() => {
+    if (!loading) return;
+    setRadarStep(0);
+    setRadarFadingOut(false);
+    setShowRadar(true);
+
+    const stepInterval = window.setInterval(() => {
+      setRadarStep((prev) => (prev < NEURAL_RADAR_STEPS.length - 1 ? prev + 1 : prev));
+    }, 1500);
+
+    return () => window.clearInterval(stepInterval);
+  }, [loading]);
+
+  // Smooth fade-out transition when analysis completes
+  useEffect(() => {
+    if (radarFadeTimerRef.current !== null) {
+      window.clearTimeout(radarFadeTimerRef.current);
+      radarFadeTimerRef.current = null;
+    }
+
+    if (loading || !showRadar) return;
+
+    if (mode === 'result' && analysisResult) {
+      setRadarStep(NEURAL_RADAR_STEPS.length - 1);
+      setRadarFadingOut(true);
+      radarFadeTimerRef.current = window.setTimeout(() => {
+        setShowRadar(false);
+        setRadarFadingOut(false);
+        radarFadeTimerRef.current = null;
+      }, 300);
+    } else {
+      setShowRadar(false);
+      setRadarFadingOut(false);
+    }
+  }, [loading, mode, analysisResult, showRadar]);
 
   useEffect(() => {
     if (hasCustomApiKey && missingKeyPrompt) {
@@ -489,19 +552,153 @@ export const ScanModal: React.FC<ScanModalProps> = ({
             </div>
           ) : (
             <>
-          {/* Loading State */}
-          {loading && (
-            <div className="min-h-full p-8 sm:p-12 flex flex-col items-center justify-center space-y-4">
-              <div className="relative">
-                <div className="w-20 h-20 rounded-full border-4 border-[rgba(205,203,202,0.16)] border-t-[#D41514] animate-spin flex items-center justify-center shadow-[0_0_24px_rgba(212,21,20,0.3)]">
-                  <Sparkles className="w-8 h-8 text-[#D41514]" />
+          {/* Neural Radar AI Scanning Hub (shown while analyzing & cross-fading out on completion) */}
+          {(loading || showRadar) && (
+            <div
+              className={`${
+                radarFadingOut
+                  ? 'absolute inset-0 z-30 bg-[#080808]/95 backdrop-blur-xl opacity-0 scale-[0.98] pointer-events-none'
+                  : 'min-h-full opacity-100 scale-100'
+              } p-5 sm:p-7 flex flex-col items-center justify-center transition-all duration-300 ease-out`}
+            >
+              <div className="glass-subcard w-full rounded-[28px] border border-[#CDCBCA]/18 bg-[#080808]/90 px-5 py-7 sm:p-8 flex flex-col items-center justify-center space-y-6 relative overflow-hidden">
+                {/* Ambient Crimson Core Glow */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 42%, rgba(212, 21, 20, 0.16) 0%, rgba(212, 21, 20, 0.04) 45%, transparent 72%)',
+                  }}
+                />
+
+                {/* Neural Radar Visual Hub */}
+                <div className="relative w-56 h-56 sm:w-64 sm:h-64 flex items-center justify-center shrink-0">
+                  {/* Outer Counter-Rotating Dashed Ring */}
+                  <div
+                    aria-hidden="true"
+                    className="neural-radar-ring-reverse absolute inset-0 rounded-full border border-dashed border-[#CDCBCA]/30"
+                  />
+
+                  {/* Concentric Radar Rings + Cardinal Tick Marks */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-2.5 rounded-full border border-[#CDCBCA]/22"
+                  >
+                    <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-[1.5px] h-2.5 bg-[#CDCBCA]/60" />
+                    <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-[1.5px] h-2.5 bg-[#CDCBCA]/60" />
+                    <span className="absolute top-1/2 -left-1 -translate-y-1/2 w-2.5 h-[1.5px] bg-[#CDCBCA]/60" />
+                    <span className="absolute top-1/2 -right-1 -translate-y-1/2 w-2.5 h-[1.5px] bg-[#CDCBCA]/60" />
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-9 rounded-full border border-[#CDCBCA]/16"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-16 rounded-full border border-[#D41514]/35"
+                  />
+
+                  {/* Precision Crosshairs */}
+                  <div aria-hidden="true" className="absolute inset-x-4 top-1/2 h-px bg-[#CDCBCA]/10" />
+                  <div aria-hidden="true" className="absolute inset-y-4 left-1/2 w-px bg-[#CDCBCA]/10" />
+
+                  {/* 360° Crimson Radar Sweep + Bright Leading Edge */}
+                  <div
+                    aria-hidden="true"
+                    className="neural-radar-sweep absolute inset-2.5 rounded-full overflow-hidden pointer-events-none"
+                  >
+                    <div
+                      className="w-full h-full rounded-full"
+                      style={{
+                        background:
+                          'conic-gradient(from 0deg, rgba(212, 21, 20, 0.42) 0deg, rgba(212, 21, 20, 0.14) 50deg, rgba(212, 21, 20, 0.0) 105deg, transparent 360deg)',
+                      }}
+                    />
+                    {/* Bright Leading Edge Beam */}
+                    <div
+                      className="absolute left-1/2 top-0 w-[2px] h-1/2 -translate-x-1/2 origin-bottom"
+                      style={{
+                        background:
+                          'linear-gradient(to top, rgba(212, 21, 20, 0.35) 0%, #D41514 60%, #ffffff 100%)',
+                        boxShadow: '0 0 14px rgba(212, 21, 20, 0.95)',
+                      }}
+                    />
+                  </div>
+
+                  {/* Target Lock Blips & Micro-Tags */}
+                  {RADAR_BLIPS.map((blip) => (
+                    <div
+                      key={blip.tag}
+                      style={{ top: blip.top, left: blip.left, animationDelay: blip.delay }}
+                      className="neural-blip-tag absolute -translate-x-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1 pointer-events-none"
+                    >
+                      <span className="relative flex h-2.5 w-2.5">
+                        <span
+                          style={{ animationDelay: blip.delay }}
+                          className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#D41514] opacity-80"
+                        />
+                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#D41514] shadow-[0_0_8px_#D41514]" />
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-[#080808]/90 border border-[#D41514]/45 text-[9px] font-mono font-bold tracking-widest text-[#CDCBCA] shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                        {blip.tag}
+                      </span>
+                    </div>
+                  ))}
+
+                  {/* Center Target Core */}
+                  <div className="relative z-10 w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden border border-[#CDCBCA]/40 bg-[#080808] shadow-[0_0_28px_rgba(212,21,20,0.42)] flex items-center justify-center">
+                    {selectedImage ? (
+                      <>
+                        <img
+                          src={selectedImage}
+                          alt="Meal under neural radar scan"
+                          className="w-full h-full object-cover"
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 pointer-events-none"
+                          style={{
+                            background:
+                              'radial-gradient(circle, rgba(8,8,8,0.12) 35%, rgba(8,8,8,0.82) 100%)',
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <div className="relative flex items-center justify-center w-full h-full">
+                        <div className="absolute inset-2 rounded-full bg-[#D41514]/20 animate-pulse" />
+                        <Cpu className="relative w-8 h-8 sm:w-9 sm:h-9 text-[#D41514] drop-shadow-[0_0_12px_rgba(212,21,20,0.9)]" />
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <div className="text-center">
-                <h3 className="font-bold text-[#CDCBCA] text-lg">Analyzing Ingredients & Macros</h3>
-                <p className="text-[#8E8D8C] text-sm mt-1">
-                  Anchoring portions against ICMR-NIN IFCT & USDA databases.
-                </p>
+
+                {/* Dynamic Step-by-Step Status Text & Crimson Progress Bar */}
+                <div className="relative z-10 w-full max-w-[280px] flex flex-col items-center text-center space-y-3">
+                  <div className="min-h-[44px] flex flex-col items-center justify-center">
+                    <h3
+                      key={radarStep}
+                      className="font-bold text-[#CDCBCA] text-sm sm:text-base tracking-tight transition-opacity duration-300"
+                    >
+                      {NEURAL_RADAR_STEPS[radarStep].label}
+                    </h3>
+                    <p className="text-[11px] text-[#8E8D8C] mt-1 font-mono tracking-wider uppercase">
+                      IFCT 2017 &amp; USDA Neural Lock
+                    </p>
+                  </div>
+
+                  {/* Glowing Crimson Progress Bar */}
+                  <div className="w-full h-1.5 rounded-full glass-tube overflow-hidden p-[1px]">
+                    <div
+                      className="h-full rounded-full transition-all duration-700 ease-out"
+                      style={{
+                        width: `${NEURAL_RADAR_STEPS[radarStep].progress}%`,
+                        background: 'linear-gradient(90deg, #9B0C0B 0%, #D41514 60%, #FF4D4B 100%)',
+                        boxShadow: '0 0 12px rgba(212, 21, 20, 0.85)',
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           )}

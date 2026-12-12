@@ -125,6 +125,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const dateInputRef = useRef<HTMLInputElement | null>(null);
   const [copyToastMessage, setCopyToastMessage] = useState<string | null>(null);
 
+  React.useEffect(() => {
+    const handleCloseOverlay = (e: Event) => {
+      if (lightboxItem) {
+        e.preventDefault();
+        setLightboxItem(null);
+      }
+    };
+    window.addEventListener('xdietz:close-overlay', handleCloseOverlay);
+    return () => window.removeEventListener('xdietz:close-overlay', handleCloseOverlay);
+  }, [lightboxItem]);
+
   const { sourceMeals, sourceLabel } = useMemo(() => {
     const yesterdayKey = shiftDateKey(todayKey, -1);
     const yesterdayMeals = mealsByDate[yesterdayKey] || [];
