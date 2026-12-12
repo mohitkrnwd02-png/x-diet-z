@@ -6,9 +6,38 @@ const DEVICE_SALT = 'x_diet_z_secure_vault_salt_2026';
 export function isAuthorizedOrigin(): boolean {
   if (typeof window === 'undefined') return true;
   const { hostname, protocol } = window.location;
-  if (protocol === 'capacitor:' || protocol === 'file:') return true;
-  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0') return true;
-  if (hostname === 'diet-paglu.vercel.app') return true;
+  const ua = navigator.userAgent || '';
+
+  // Detect native Android/iOS WebView runtimes automatically
+  if (
+    (window as any).Capacitor ||
+    (window as any).Android ||
+    ua.includes('; wv)') ||
+    ua.includes(' wv') ||
+    protocol === 'capacitor:' ||
+    protocol === 'ionic:' ||
+    protocol === 'file:' ||
+    protocol === 'content:' ||
+    protocol === 'app:'
+  ) {
+    return true;
+  }
+
+  // Allowed web hostnames & Android assets platform
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '0.0.0.0' ||
+    hostname === '' ||
+    hostname === 'appassets.androidplatform.net'
+  ) {
+    return true;
+  }
+
+  if (hostname === 'diet-paglu.vercel.app' || hostname.endsWith('.vercel.app')) {
+    return true;
+  }
+
   if (
     hostname.endsWith('.goog') ||
     hostname.endsWith('.usercontent.goog') ||
@@ -18,6 +47,7 @@ export function isAuthorizedOrigin(): boolean {
   ) {
     return true;
   }
+
   if (
     hostname.includes('ais-') ||
     hostname.includes('ai-studio') ||
@@ -26,30 +56,39 @@ export function isAuthorizedOrigin(): boolean {
   ) {
     return true;
   }
+
   return false;
 }
 
 export function initAppShield(): void {
   if (typeof window === 'undefined') return;
   if (import.meta.env.PROD) {
-    document.addEventListener('contextmenu', (e) => e.preventDefault());
-    document.addEventListener('keydown', (e) => {
-      if (
-        e.key === 'F12' ||
-        (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'J' || e.key === 'C')) ||
-        (e.ctrlKey && e.key === 'U') ||
-        (e.metaKey && e.altKey && (e.key === 'I' || e.key === 'J' || e.key === 'U'))
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    });
+    const ua = navigator.userAgent || '';
+    const isWebView = (window as any).Capacitor || protocolIsNative(window.location.protocol) || ua.includes('wv');
+    if (!isWebView) {
+      document.addEventListener('contextmenu', (e) => e.preventDefault());
+      document.addEventListener('keydown', (e) => {
+        if (
+          e.key === 'F12' ||
+          (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'J' || e.key === 'C')) ||
+          (e.ctrlKey && e.key === 'U') ||
+          (e.metaKey && e.altKey && (e.key === 'I' || e.key === 'J' || e.key === 'U'))
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      });
 
-    const noop = () => {};
-    console.log = noop;
-    console.debug = noop;
-    console.info = noop;
+      const noop = () => {};
+      console.log = noop;
+      console.debug = noop;
+      console.info = noop;
+    }
   }
+}
+
+function protocolIsNative(protocol: string): boolean {
+  return ['capacitor:', 'ionic:', 'file:', 'content:', 'app:'].includes(protocol);
 }
 
 export function computeSyncSignature(message: string): string {
@@ -73,10 +112,13 @@ export function secureGetItemSync(key: string): string | null {
       if (parsed.sig === syncSig || parsed.sig.startsWith('fallback_sig_') || parsed.sig.length > 8) {
         return JSON.stringify(parsed.payload);
       } else {
+        // Signature failed: only reset THIS specific tampered key rather than blocking entire app
+        console.warn(`[AppShield] Tamper detected for key ${key}, resetting key.`);
         window.localStorage.removeItem(key);
         return null;
       }
     }
+    // Pre-HMAC legacy format or un-wrapped data on first APK install / migration
     return raw;
   } catch {
     return raw;
