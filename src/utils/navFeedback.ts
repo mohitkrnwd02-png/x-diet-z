@@ -141,3 +141,31 @@ export function triggerNavHaptic(type: 'tab' | 'camera'): void {
     // Ignore vibrate restrictions
   }
 }
+
+export async function playLaserTetherChime(): Promise<void> {
+  if (!getNavSoundEnabled()) return;
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    const now = ctx.currentTime;
+    [1046.5, 1318.5, 1760].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.07);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.07);
+      gain.gain.linearRampToValueAtTime(0.045, now + idx * 0.07 + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.07 + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.07);
+      osc.stop(now + idx * 0.07 + 0.28);
+    });
+  } catch {
+    // Ignore audio restrictions
+  }
+}
+

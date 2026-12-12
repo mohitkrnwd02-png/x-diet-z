@@ -6,8 +6,10 @@ import {
   QuickEstimateResult,
 } from '../types';
 
+import { getStoredGeminiApiKey } from '../utils/geminiKey';
+
 export class GeminiKeyMissingError extends Error {
-  constructor(message = 'No Gemini API key is configured on the server. Please check environment configuration.') {
+  constructor(message = 'No Gemini API key is configured. Please add your personal Gemini API key.') {
     super(message);
     this.name = 'GeminiKeyMissingError';
   }
@@ -23,12 +25,14 @@ async function postGeminiApi<T>(
   fallbackMessage: string,
   signal?: AbortSignal
 ): Promise<T> {
+  const customKey = getStoredGeminiApiKey();
   let response: Response;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...(customKey ? { 'x-gemini-api-key': customKey } : {}),
       },
       body: JSON.stringify(payload),
       signal,

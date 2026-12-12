@@ -18,27 +18,27 @@ export class GeminiServerError extends Error {
 let cachedClient: GoogleGenAI | null = null;
 let cachedApiKey = '';
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim() || '';
+function getGeminiClientServer(customApiKey?: string): GoogleGenAI {
+  const apiKey = (customApiKey || process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     throw new GeminiServerError(
       500,
-      'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.',
+      'Gemini API key is not configured on the server or device. Please add your personal Gemini API key or configure GEMINI_API_KEY.',
       'MISSING_GEMINI_KEY'
     );
   }
-  if (!cachedClient || cachedApiKey !== apiKey) {
-    cachedApiKey = apiKey;
-    cachedClient = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
       },
-    });
-  }
-  return cachedClient;
+    },
+  });
+}
+
+function getGeminiClient(): GoogleGenAI {
+  return getGeminiClientServer();
 }
 
 function round1(value: number): number {
@@ -334,13 +334,16 @@ function normalizeFoodResponse(raw: Record<string, unknown>): FoodAnalysisResult
   };
 }
 
-export async function estimateQuickMealServer(foodDescription: string): Promise<QuickEstimateResult> {
+export async function estimateQuickMealServer(
+  foodDescription: string,
+  customApiKey?: string
+): Promise<QuickEstimateResult> {
   const trimmed = foodDescription.trim();
   if (!trimmed) {
     throw new GeminiServerError(400, 'Please enter a food name or meal description.');
   }
 
-  const ai = getGeminiClient();
+  const ai = getGeminiClientServer(customApiKey);
   const prompt = `Estimate total weight and exact macros for this meal: "${trimmed}".
 Account for standard Indian portions and realistic preparation fats (e.g., 1 tsp oil/ghee = 5g fat for an omelette or tadka if cooked, 1 brown bread slice = ~30g, 1 medium roti = ~35g, 1 glass milk = 250ml, 1 medium banana = ~115g peeled, 1 whole egg = 50g).
 Return total weightGrams, proteinGrams (1 decimal), carbsGrams (1 decimal), fatsGrams (1 decimal), and a concise breakdownSummary array listing each assumed item with its weight.`;
@@ -390,14 +393,15 @@ Return total weightGrams, proteinGrams (1 decimal), carbsGrams (1 decimal), fats
 
 export async function analyzeFoodImageServer(
   imageBase64?: string,
-  promptText?: string
+  promptText?: string,
+  customApiKey?: string
 ): Promise<FoodAnalysisResult> {
   const cleanPrompt = typeof promptText === 'string' ? promptText.trim() : '';
   if (!imageBase64 && !cleanPrompt) {
     throw new GeminiServerError(400, 'Please provide either an image or a food description.');
   }
 
-  const ai = getGeminiClient();
+  const ai = getGeminiClientServer(customApiKey);
   const parts: Array<{ inlineData: { data: string; mimeType: string } } | { text: string }> = [];
 
   if (imageBase64) {
@@ -579,13 +583,16 @@ export async function fetchNutritionInsightsServer(
 
 const INGREDIENT_LOOKUP_MODEL = 'gemini-3.5-flash-lite';
 
-export async function lookupIngredientNutritionServer(itemQuery: string): Promise<IngredientItem[]> {
+export async function lookupIngredientNutritionServer(
+  itemQuery: string,
+  customApiKey?: string
+): Promise<IngredientItem[]> {
   const cleanQuery = itemQuery.trim();
   if (!cleanQuery) {
     throw new GeminiServerError(400, 'Please enter an ingredient or food item to add.');
   }
 
-  const ai = getGeminiClient();
+  const ai = getGeminiClientServer(customApiKey);
   const prompt = `Parse this food entry into one or more individual ingredients with exact ICMR-NIN IFCT 2017 / USDA FoodData Central per-100g nutrition profiles: "${cleanQuery}".
 
 Rules:

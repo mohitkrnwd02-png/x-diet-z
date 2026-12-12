@@ -485,3 +485,100 @@ input:-webkit-autofill:active {
   transition: background-color 5000s ease-in-out 0s;
 }
 
+/* ============================================================================
+   Laser Tether Meal Completion Animation
+   ============================================================================ */
+@keyframes laser-tether-draw {
+  0% {
+    stroke-dashoffset: 700;
+    opacity: 0.2;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes laser-pulse-travel {
+  0% {
+    stroke-dashoffset: 700;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes laser-absorption-pulse {
+  0% {
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.42), 0 0 0 rgba(212, 21, 20, 0);
+    filter: brightness(1);
+  }
+  35% {
+    box-shadow: inset 0 2px 2px rgba(255, 255, 255, 0.9), 0 0 32px rgba(212, 21, 20, 0.82), 0 0 50px rgba(205, 203, 202, 0.55);
+    filter: brightness(1.25);
+  }
+  75% {
+    box-shadow: inset 0 1.5px 1.5px rgba(255, 255, 255, 0.6), 0 0 18px rgba(212, 21, 20, 0.45);
+    filter: brightness(1.1);
+  }
+  100% {
+    box-shadow: inset 0 1.5px 1.5px rgba(255, 255, 255, 0.42), 0 0 0 rgba(212, 21, 20, 0);
+    filter: brightness(1);
+  }
+}
+
+@keyframes impact-flare-pop {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  45% {
+    transform: scale(1.6);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.laser-tether-path {
+  stroke-dasharray: 700;
+  animation: laser-tether-draw 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.laser-pulse-head {
+  stroke-dasharray: 120 580;
+  animation: laser-pulse-travel 320ms cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+.laser-absorption-active {
+  animation: laser-absorption-pulse 550ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
+}
+
+.impact-flare {
+  animation: impact-flare-pop 250ms cubic-bezier(0.1, 1, 0.3, 1) 280ms forwards;
+}
+
+@keyframes drawCheck {
+  0% {
+    stroke-dashoffset: 24;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+
+

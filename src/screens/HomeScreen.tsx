@@ -15,7 +15,7 @@ import {
   isValidDateKey,
   shiftDateKey,
 } from '../utils/date';
-import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
+import { playPureDewPluck, triggerNavHaptic, playLaserTetherChime } from '../utils/navFeedback';
 import { WeightLogCard } from '../components/WeightLogCard';
 import { WaterTrackerCard } from '../components/WaterTrackerCard';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
@@ -124,6 +124,55 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   } | null>(null);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
   const [copyToastMessage, setCopyToastMessage] = useState<string | null>(null);
+
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const [tetherAnimation, setTetherAnimation] = useState<{
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+  } | null>(null);
+  const [isProgressBarPulsing, setIsProgressBarPulsing] = useState(false);
+
+  const handleStartLaserTetherAnimation = (mealId: string, dateKey: string, e: React.MouseEvent<HTMLButtonElement>) => {
+    const btnRect = e.currentTarget.getBoundingClientRect();
+    const startX = btnRect.left + btnRect.width / 2;
+    const startY = btnRect.top + btnRect.height / 2;
+
+    let endX = window.innerWidth / 2;
+    let endY = 160;
+
+    if (progressBarRef.current) {
+      const barRect = progressBarRef.current.getBoundingClientRect();
+      endX = barRect.left + barRect.width / 2;
+      endY = barRect.top + barRect.height / 2;
+    }
+
+    void playLaserTetherChime();
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate([12, 18, 25]);
+      } catch {}
+    }
+
+    setTetherAnimation({
+      startX,
+      startY,
+      endX,
+      endY,
+    });
+    setIsProgressBarPulsing(true);
+
+    window.setTimeout(() => {
+      onToggleMealComplete(mealId, dateKey);
+    }, 320);
+
+    window.setTimeout(() => {
+      setTetherAnimation(null);
+      setIsProgressBarPulsing(false);
+    }, 550);
+  };
+
 
   React.useEffect(() => {
     const handleCloseOverlay = (e: Event) => {
@@ -476,11 +525,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             {/* Liquid Mercury Calorie Progress Tile */}
-            <SpecularGlassCard
-              variant="subcard"
-              interactiveSpecular={false}
-              className="mb-4 rounded-xl p-3 cursor-pointer select-none"
-            >
+            <div ref={progressBarRef}>
+              <SpecularGlassCard
+                variant="subcard"
+                interactiveSpecular={false}
+                className={`mb-4 rounded-xl p-3 cursor-pointer select-none ${isProgressBarPulsing ? 'laser-absorption-active' : ''}`}
+              >
               <div className="flex justify-between text-xs mb-1.5">
                 <span className="cascade-t2 text-[#8E8D8C] font-medium">Calorie Progress</span>
                 <span className="cascade-t3 text-[#CDCBCA] font-semibold tabular-nums">{caloriePercentage}%</span>
@@ -492,6 +542,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 />
               </div>
             </SpecularGlassCard>
+            </div>
 
             {/* Liquid Mercury Interactive Macro Tiles */}
             <div className="grid grid-cols-3 gap-2 sm:gap-2.5 pt-4 border-t border-[rgba(205,203,202,0.14)]">
@@ -970,7 +1021,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                                   </span>
                                   <button
                                     type="button"
-                                    onClick={() => onToggleMealComplete(meal.id, meal.date)}
+                                    onClick={(e) => handleStartLaserTetherAnimation(meal.id, meal.date, e)}
                                     aria-pressed={isCompleted}
                                     className={
                                       isCompleted
@@ -1149,6 +1200,53 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Laser Tether Completion Animation Overlay */}
+      {tetherAnimation && (
+        <div className="fixed inset-0 z-[100] pointer-events-none overflow-hidden">
+          <svg className="w-full h-full">
+            <defs>
+              <linearGradient id="laserGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+                <stop offset="0%" stopColor="#D41514" />
+                <stop offset="100%" stopColor="#CDCBCA" />
+              </linearGradient>
+              <filter id="crimsonGlow" x="-50%" y="-50%" width="200%" height="200%">
+                <feGaussianBlur stdDeviation="3.5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+            {/* Base Laser Conduit Path */}
+            <path
+              d={`M ${tetherAnimation.startX} ${tetherAnimation.startY} Q ${(tetherAnimation.startX + tetherAnimation.endX) / 2 - 30} ${(tetherAnimation.startY + tetherAnimation.endY) / 2}, ${tetherAnimation.endX} ${tetherAnimation.endY}`}
+              fill="none"
+              stroke="#D41514"
+              strokeWidth="2.25"
+              filter="url(#crimsonGlow)"
+              className="laser-tether-path"
+            />
+            {/* Core Energy Pulse Head */}
+            <path
+              d={`M ${tetherAnimation.startX} ${tetherAnimation.startY} Q ${(tetherAnimation.startX + tetherAnimation.endX) / 2 - 30} ${(tetherAnimation.startY + tetherAnimation.endY) / 2}, ${tetherAnimation.endX} ${tetherAnimation.endY}`}
+              fill="none"
+              stroke="url(#laserGrad)"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+              className="laser-pulse-head"
+            />
+            {/* Pinpoint Impact Flare */}
+            <circle
+              cx={tetherAnimation.endX}
+              cy={tetherAnimation.endY}
+              r="8"
+              fill="#CDCBCA"
+              className="impact-flare"
+            />
+          </svg>
         </div>
       )}
     </div>
