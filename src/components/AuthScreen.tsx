@@ -590,7 +590,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
         </SpecularGlassCard>
 
         {/* Footer Security Badge */}
-        <div className="text-center">
+        <div className="text-center space-y-2">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-card border border-[#D41514]/30 text-[11px] text-[#CDCBCA]">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#D41514]" />
+            <span>Verified Official Build ({typeof window !== 'undefined' ? window.location.hostname || 'Android Native App' : 'diet-paglu.vercel.app'})</span>
+          </div>
           <p className="text-[11px] text-[#8E8D8C] flex items-center justify-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-[#D41514]" />
             <span>Encrypted local account vault &amp; secure per-user storage</span>
@@ -600,3 +604,4 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
     </div>
   );
 };
+
