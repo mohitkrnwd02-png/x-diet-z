@@ -1,3 +1,4 @@
+// x Diet z — Precision Macro HUD Vite Configuration
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
