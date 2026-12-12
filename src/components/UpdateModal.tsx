@@ -1,66 +1,106 @@
 import React from 'react';
-import { SpecularGlassCard } from './SpecularGlassCard';
-import { Download, X, Sparkles } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
 
-interface GitHubRelease {
-  tag_name: string;
-  name: string;
-  body: string;
-  html_url: string;
+export interface GitHubReleaseAsset {
+  name?: string;
+  browser_download_url?: string;
 }
 
-const CURRENT_VERSION = import.meta.env.VITE_APP_VERSION || 'v1.0.0';
+export interface GitHubRelease {
+  tag_name: string;
+  name?: string;
+  body?: string;
+  html_url?: string;
+  assets?: GitHubReleaseAsset[];
+}
+
+export const CURRENT_VERSION = import.meta.env.VITE_APP_VERSION || 'v1.0.8';
 const DISMISSED_TAG_KEY = 'x_diet_z_dismissed_update_tag';
+const GITHUB_LATEST_API = 'https://api.github.com/repos/mohitkrnwd02-png/x-diet-z/releases/latest';
+const GITHUB_RELEASES_API = 'https://api.github.com/repos/mohitkrnwd02-png/x-diet-z/releases';
+const GITHUB_LATEST_RELEASE_URL = 'https://github.com/mohitkrnwd02-png/x-diet-z/releases/latest';
 
-export function checkForUpdates(manual = false): Promise<{ hasUpdate: boolean; release?: GitHubRelease; message?: string }> {
-  return new Promise(async (resolve) => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      resolve({ hasUpdate: false, message: 'No internet connection. You are offline.' });
-      return;
-    }
+function parseSemverParts(tag: string): number[] {
+  return tag
+    .trim()
+    .replace(/^v/i, '')
+    .split(/[^0-9]+/)
+    .filter(Boolean)
+    .map((n) => Number.parseInt(n, 10) || 0);
+}
 
-    try {
-      let res = await fetch('https://api.github.com/repos/mohitkrnwd02-png/diet-paglu/releases/latest', {
+function isNewerVersion(latestTag: string, currentTag: string): boolean {
+  const latest = parseSemverParts(latestTag);
+  const current = parseSemverParts(currentTag);
+  const maxLen = Math.max(latest.length, current.length);
+  for (let i = 0; i < maxLen; i++) {
+    const l = latest[i] ?? 0;
+    const c = current[i] ?? 0;
+    if (l > c) return true;
+    if (l < c) return false;
+  }
+  return false;
+}
+
+export async function checkForUpdates(
+  manual = false
+): Promise<{ hasUpdate: boolean; release?: GitHubRelease; message?: string }> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { hasUpdate: false, message: 'No internet connection. You are offline.' };
+  }
+
+  try {
+    const res = await fetch(GITHUB_LATEST_API, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    });
+
+    let data: GitHubRelease | null = null;
+    if (res.ok) {
+      data = (await res.json()) as GitHubRelease;
+    } else if (res.status === 404) {
+      const fallbackRes = await fetch(GITHUB_RELEASES_API, {
         headers: { Accept: 'application/vnd.github+json' },
         cache: 'no-store',
       });
-
-      let data: any = null;
-      if (res.ok) {
-        data = await res.json();
-      } else if (res.status === 404) {
-        // Fallback to general /releases if latest returns 404
-        const fallbackRes = await fetch('https://api.github.com/repos/mohitkrnwd02-png/diet-paglu/releases', {
-          headers: { Accept: 'application/vnd.github+json' },
-          cache: 'no-store',
-        });
-        if (fallbackRes.ok) {
-          const list = await fallbackRes.json();
-          if (Array.isArray(list) && list.length > 0) {
-            data = list[0];
-          }
+      if (fallbackRes.ok) {
+        const list = (await fallbackRes.json()) as GitHubRelease[];
+        if (Array.isArray(list) && list.length > 0) {
+          data = list[0];
         }
       }
-
-      if (!data || !data.tag_name) {
-        resolve({ hasUpdate: false, message: 'No published releases found yet.' });
-        return;
-      }
-
-      const latestTag = data.tag_name || 'v1.0.0';
-      const isNewer = latestTag !== CURRENT_VERSION && latestTag > CURRENT_VERSION;
-
-      const dismissed = sessionStorage.getItem(DISMISSED_TAG_KEY);
-      if (isNewer && (!dismissed || dismissed !== latestTag)) {
-        resolve({ hasUpdate: true, release: data });
-      } else {
-        resolve({ hasUpdate: false, message: `You are already running the latest version (${CURRENT_VERSION}).` });
-      }
-    } catch {
-      resolve({ hasUpdate: false, message: 'Update check failed (rate-limited or network error).' });
     }
-  });
+
+    if (!data || !data.tag_name) {
+      return { hasUpdate: false, message: 'No published releases found yet.' };
+    }
+
+    const latestTag = data.tag_name;
+    const isNewer = isNewerVersion(latestTag, CURRENT_VERSION);
+
+    let dismissed: string | null = null;
+    try {
+      dismissed = sessionStorage.getItem(DISMISSED_TAG_KEY);
+    } catch {
+      dismissed = null;
+    }
+
+    if (isNewer && (manual || !dismissed || dismissed !== latestTag)) {
+      return { hasUpdate: true, release: data };
+    }
+
+    if (isNewer) {
+      return { hasUpdate: false };
+    }
+
+    return {
+      hasUpdate: false,
+      message: `You are already running the latest version (${CURRENT_VERSION}).`,
+    };
+  } catch {
+    return { hasUpdate: false, message: 'Update check failed (rate-limited or network error).' };
+  }
 }
 
 interface UpdateModalProps {
@@ -72,76 +112,79 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ release, onDismiss }) 
   const handleDownload = () => {
     void playPureDewPluck('camera');
     triggerNavHaptic('camera');
-    const apkUrl = 'https://github.com/mohitkrnwd02-png/diet-paglu/releases/latest/download/x-diet-z.apk';
-    window.open(apkUrl, '_system') || window.open(release.html_url, '_blank');
+    const apkAsset = Array.isArray(release.assets)
+      ? release.assets.find(
+          (asset) =>
+            typeof asset?.browser_download_url === 'string' &&
+            (asset.name?.toLowerCase().endsWith('.apk') ||
+              asset.browser_download_url.toLowerCase().endsWith('.apk'))
+        )
+      : undefined;
+    const targetUrl = apkAsset?.browser_download_url || GITHUB_LATEST_RELEASE_URL;
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleLater = () => {
     void playPureDewPluck('tab');
     triggerNavHaptic('tab');
-    sessionStorage.setItem(DISMISSED_TAG_KEY, release.tag_name);
+    try {
+      sessionStorage.setItem(DISMISSED_TAG_KEY, release.tag_name);
+    } catch {
+      // Ignore storage failures
+    }
     onDismiss();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-      <SpecularGlassCard className="max-w-md w-full rounded-[28px] p-6 sm:p-8 space-y-6 border border-[#D41514]/40 bg-[#101014]/95 shadow-[0_24px_60px_rgba(0,0,0,0.95)]">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl glass-btn-crimson flex items-center justify-center text-white shadow-[0_0_16px_rgba(212,21,20,0.5)]">
-              <Sparkles className="w-5 h-5" />
+    <div
+      className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="update-modal-title"
+    >
+      <div className="max-w-sm w-full rounded-[24px] p-6 space-y-5 bg-[#0E0E0E] border border-[#CDCBCA]/15 shadow-[0_24px_60px_rgba(0,0,0,0.95)] text-[#CDCBCA]">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#D41514]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#D41514]" />
+              <span>{CURRENT_VERSION} → {release.tag_name}</span>
             </div>
-            <div>
-              <h2 className="text-lg font-extrabold text-[#CDCBCA] tracking-tight">System Update Available</h2>
-              <p className="text-xs text-[#8E8D8C]">A new official version of x Diet z is ready</p>
-            </div>
+            <h2 id="update-modal-title" className="text-lg font-extrabold text-[#CDCBCA] tracking-tight">
+              Update Your App
+            </h2>
+            <p className="text-xs text-[#CDCBCA]/80 leading-relaxed">
+              A new version ({release.tag_name}) is available on GitHub.
+            </p>
           </div>
           <button
+            type="button"
             onClick={handleLater}
-            className="w-8 h-8 rounded-full glass-subcard flex items-center justify-center text-[#8E8D8C] hover:text-[#CDCBCA] transition-colors"
+            className="w-8 h-8 rounded-full bg-white/[0.05] border border-[#CDCBCA]/15 flex items-center justify-center text-[#8E8D8C] hover:text-[#CDCBCA] transition-colors shrink-0"
             aria-label="Close update modal"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="glass-well p-4 rounded-2xl space-y-2 text-xs">
-          <div className="flex justify-between items-center text-[#8E8D8C]">
-            <span>Current Version:</span>
-            <span className="font-mono text-[#CDCBCA] font-semibold">{CURRENT_VERSION}</span>
-          </div>
-          <div className="flex justify-between items-center text-[#CDCBCA]">
-            <span>Latest Version:</span>
-            <span className="font-mono text-[#D41514] font-bold">{release.tag_name}</span>
-          </div>
-          {release.body && (
-            <div className="pt-2 border-t border-[#CDCBCA]/10">
-              <span className="block font-semibold text-[#8E8D8C] mb-1">Release Notes:</span>
-              <p className="text-[#CDCBCA] max-h-32 overflow-y-auto whitespace-pre-wrap leading-relaxed font-sans text-[11px]">
-                {release.body}
-              </p>
-            </div>
-          )}
-        </div>
-
-        <div className="flex gap-3 pt-2">
+        <div className="flex gap-3 pt-1">
           <button
             type="button"
             onClick={handleLater}
-            className="glass-btn-silver flex-1 py-3 px-4 rounded-xl font-semibold text-xs"
+            className="flex-1 py-3 px-4 rounded-xl font-semibold text-xs text-[#CDCBCA] bg-white/[0.06] hover:bg-white/[0.10] border border-[#CDCBCA]/20 transition-colors"
           >
             Later
           </button>
           <button
             type="button"
             onClick={handleDownload}
-            className="glass-btn-crimson flex-1 py-3 px-4 rounded-xl font-semibold text-xs text-white shadow-[0_0_20px_rgba(212,21,20,0.4)] flex items-center justify-center gap-2"
+            className="flex-1 py-3 px-4 rounded-xl font-semibold text-xs text-white bg-[#D41514] hover:bg-[#b81110] shadow-[0_0_20px_rgba(212,21,20,0.45)] transition-colors flex items-center justify-center gap-2"
           >
             <Download className="w-4 h-4" />
-            <span>Download &amp; Update</span>
+            <span>Download</span>
           </button>
         </div>
-      </SpecularGlassCard>
+      </div>
     </div>
   );
 };
+

@@ -33,9 +33,7 @@ import {
   LogOut,
   Sparkles,
 } from 'lucide-react';
-import { checkForUpdates } from '../components/UpdateModal';
-
-const CURRENT_VERSION = import.meta.env.VITE_APP_VERSION || 'v1.0.0';
+import { checkForUpdates, CURRENT_VERSION, GitHubRelease } from '../components/UpdateModal';
 
 interface ProfileScreenProps {
   profile: UserProfile;
@@ -52,6 +50,7 @@ interface ProfileScreenProps {
   onDataRestored: (restoredActiveId: string) => Promise<void> | void;
   onResetAllData: () => Promise<void> | void;
   onOpenApiKeyModal: () => void;
+  onOpenUpdateModal?: (release: GitHubRelease) => void;
   onLogout: () => void;
 }
 
@@ -70,6 +69,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onDataRestored,
   onResetAllData,
   onOpenApiKeyModal,
+  onOpenUpdateModal,
   onLogout,
 }) => {
   const [formData, setFormData] = useState<UserProfile>(profile);
@@ -791,7 +791,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             void playPureDewPluck('tab');
             triggerNavHaptic('tab');
             const res = await checkForUpdates(true);
-            if (res.message) {
+            if (res.hasUpdate && res.release) {
+              onOpenUpdateModal?.(res.release);
+            } else if (res.message) {
               setUpdateToastMessage(res.message);
               setTimeout(() => setUpdateToastMessage(null), 4000);
             }

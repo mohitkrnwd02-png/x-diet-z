@@ -91,7 +91,7 @@ export default function App() {
 
   const [latestRelease, setLatestRelease] = useState<any | null>(null);
 
-  // Defer background GitHub Releases update check by 1500ms so initial Auth/Dashboard UI paints immediately
+  // Check latest GitHub release 1 second after app mount
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.onLine) return;
     let cancelled = false;
@@ -104,7 +104,7 @@ export default function App() {
           }
         })
         .catch(() => {});
-    }, 1500);
+    }, 1000);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -1112,11 +1112,18 @@ export default function App() {
     </div>
   ) : null;
 
+  const updateModalNode = latestRelease ? (
+    <Suspense fallback={null}>
+      <UpdateModal release={latestRelease} onDismiss={() => setLatestRelease(null)} />
+    </Suspense>
+  ) : null;
+
   if (!session.isAuthenticated) {
     return (
       <>
         <AuthScreen onLoginSuccess={handleLoginSuccess} />
         {exitToastPill}
+        {updateModalNode}
       </>
     );
   }
@@ -1128,6 +1135,7 @@ export default function App() {
           <OnboardingScreen initialProfile={profile} onComplete={handleCompleteOnboarding} />
         </Suspense>
         {exitToastPill}
+        {updateModalNode}
       </>
     );
   }
@@ -1238,6 +1246,7 @@ export default function App() {
               onDataRestored={handleDataRestored}
               onResetAllData={handleResetAllData}
               onOpenApiKeyModal={openApiKeyModal}
+              onOpenUpdateModal={(release) => setLatestRelease(release)}
               onLogout={handleLogout}
             />
           </Suspense>
@@ -1337,11 +1346,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {latestRelease && (
-        <Suspense fallback={null}>
-          <UpdateModal release={latestRelease} onDismiss={() => setLatestRelease(null)} />
-        </Suspense>
-      )}
+      {updateModalNode}
     </div>
   );
 }
