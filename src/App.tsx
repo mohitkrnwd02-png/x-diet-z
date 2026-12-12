@@ -50,6 +50,7 @@ import { PastHistoryModal } from './components/PastHistoryModal';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { HydrationPromptBanner } from './components/HydrationPromptBanner';
 import { AuthScreen, getStoredSession, saveStoredSession, clearStoredSession, SessionState } from './components/AuthScreen';
+import { UpdateModal, checkForUpdates } from './components/UpdateModal';
 import { useGlobalDepthCascade } from './utils/depthCascade';
 
 type OverlayId = 'scan' | 'quickAdd' | 'editTargets' | 'history' | 'apiKey';
@@ -64,6 +65,18 @@ export default function App() {
     }
     return s;
   });
+
+  const [latestRelease, setLatestRelease] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      void checkForUpdates(false).then((res) => {
+        if (res.hasUpdate && res.release) {
+          setLatestRelease(res.release);
+        }
+      });
+    }
+  }, []);
 
   const isStorageReadyRef = useRef<boolean>(true);
   const hydratedUserIdRef = useRef<string | null>(null);
@@ -1106,6 +1119,10 @@ export default function App() {
         isOpen={isApiKeyModalOpen}
         onClose={() => closeOverlayWithHistorySync('apiKey')}
       />
+
+      {latestRelease && (
+        <UpdateModal release={latestRelease} onDismiss={() => setLatestRelease(null)} />
+      )}
     </div>
   );
 }

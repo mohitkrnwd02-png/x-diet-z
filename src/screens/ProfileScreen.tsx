@@ -14,6 +14,8 @@ import {
   setNavSoundEnabled,
   getNavHapticsEnabled,
   setNavHapticsEnabled,
+  playPureDewPluck,
+  triggerNavHaptic,
 } from '../utils/navFeedback';
 import { BrandLogo } from '../components/BrandLogo';
 import { HeaderKeyActions } from '../components/ApiKeyStatusPill';
@@ -30,7 +32,11 @@ import {
   UserPlus,
   Trash2,
   LogOut,
+  Sparkles,
 } from 'lucide-react';
+import { checkForUpdates } from '../components/UpdateModal';
+
+const CURRENT_VERSION = import.meta.env.VITE_APP_VERSION || 'v1.0.0';
 
 interface ProfileScreenProps {
   profile: UserProfile;
@@ -778,6 +784,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <span>Restart Onboarding Wizard</span>
           </button>
         </div>
+      </SpecularGlassCard>
+
+      <SpecularGlassCard className="rounded-3xl p-6 text-center space-y-3">
+        <div className="text-xs font-semibold text-[#8E8D8C]">
+          Build <span className="font-mono text-[#CDCBCA]">{CURRENT_VERSION}</span>
+        </div>
+        <button
+          type="button"
+          onClick={async () => {
+            void playPureDewPluck('tab');
+            triggerNavHaptic('tab');
+            await checkForUpdates(true);
+          }}
+          className="glass-btn-silver px-4 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 text-[#CDCBCA] hover:border-[#D41514]/50"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-[#D41514]" />
+          <span>Check for Updates</span>
+        </button>
       </SpecularGlassCard>
 
       <div className="pt-4 flex justify-center">
