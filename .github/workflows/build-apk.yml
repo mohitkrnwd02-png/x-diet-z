@@ -37,6 +37,8 @@ jobs:
           npm install --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/app@6
 
       - name: Build Production Web Bundle
+        env:
+          VITE_APP_VERSION: v1.0.${{ github.run_number }}
         run: npm run build
 
       - name: Configure Capacitor & Android Project
