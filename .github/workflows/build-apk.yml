@@ -13,10 +13,10 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set Up Node.js 20
+      - name: Set Up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Set Up Java 21
         uses: actions/setup-java@v4
@@ -33,7 +33,7 @@ jobs:
           npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android @capacitor/app
 
       - name: Build Production Web Bundle
-        run: npm run build
+        run: npx vite build
 
       - name: Configure Capacitor & Android Project
         run: |
