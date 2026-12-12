@@ -15,7 +15,7 @@ import { getTodayDateKey } from '../utils/date';
 import {
   compressThumbnailDataUrl,
   downscaleVideoFrameToJpeg,
-  sanitizeAndStripExifImage,
+  processImageFileForGemini,
 } from '../utils/image';
 import {
   X,
@@ -242,16 +242,17 @@ export const ScanModal: React.FC<ScanModalProps> = ({
     }
   };
 
-  const capturePhoto = () => {
+  const capturePhoto = async () => {
     if (!videoRef.current) return;
     try {
       const video = videoRef.current;
-      const cleanDataUrl = downscaleVideoFrameToJpeg(video, 1600, 0.85);
+      const cleanDataUrl = downscaleVideoFrameToJpeg(video, 1280, 0.82);
       setSelectedImage(cleanDataUrl);
       setThumbnailUrl(null);
       void compressThumbnailDataUrl(cleanDataUrl, 220, 0.65).then(setThumbnailUrl);
       stopCamera();
-      void processImage(cleanDataUrl);
+      const processed = await processImageFileForGemini(cleanDataUrl);
+      await processImage(processed.base64);
     } catch (err: any) {
       stopCamera();
       setMode('options');
@@ -269,11 +270,11 @@ export const ScanModal: React.FC<ScanModalProps> = ({
     setMissingKeyPrompt(false);
 
     try {
-      const cleanDataUrl = await sanitizeAndStripExifImage(file);
-      setSelectedImage(cleanDataUrl);
+      const processed = await processImageFileForGemini(file);
+      setSelectedImage(processed.dataUrl);
       setThumbnailUrl(null);
-      void compressThumbnailDataUrl(cleanDataUrl, 220, 0.65).then(setThumbnailUrl);
-      await processImage(cleanDataUrl);
+      void compressThumbnailDataUrl(processed.dataUrl, 220, 0.65).then(setThumbnailUrl);
+      await processImage(processed.base64);
     } catch (err: any) {
       setLoading(false);
       setMode('options');

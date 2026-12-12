@@ -51,7 +51,7 @@ export function compressThumbnailDataUrl(
   });
 }
 
-export function readImageFileAsDataUrl(file: File): Promise<string> {
+export function readImageFileAsDataUrl(file: File | Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -77,15 +77,15 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
 
 const ALLOWED_IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i;
 const BLOCKED_NON_IMAGE_EXTENSIONS = /\.(pdf|txt|csv|json|xml|html?|mp4|mov|avi|mp3|wav|zip|apk)$/i;
-const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
-const MAX_DIMENSION_PX = 1600;
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
+const MAX_DIMENSION_PX = 1280;
 
 function drawSourceToCleanJpeg(
   source: CanvasImageSource,
   width: number,
   height: number,
   maxDim = MAX_DIMENSION_PX,
-  quality = 0.85
+  quality = 0.82
 ): string {
   const safeW = Math.max(1, width || 800);
   const safeH = Math.max(1, height || 800);
@@ -132,7 +132,7 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
 export function downscaleVideoFrameToJpeg(
   video: HTMLVideoElement,
   maxDim = MAX_DIMENSION_PX,
-  quality = 0.85
+  quality = 0.82
 ): string {
   const width = video.videoWidth || 640;
   const height = video.videoHeight || 480;
@@ -141,17 +141,17 @@ export function downscaleVideoFrameToJpeg(
 
 /**
  * Validates mobile & Android WebView image files (including empty MIME types from content:// pickers),
- * enforces max 15 MB size, downscales to max 1600px on an offscreen canvas, and exports clean
- * EXIF-stripped image/jpeg base64 data URL for Gemini meal analysis.
+ * enforces max 20 MB size, reads via FileReader for reliable Android content:// compatibility,
+ * downscales to max 1280px on an offscreen canvas, and exports clean EXIF-stripped image/jpeg.
  */
-export async function sanitizeAndStripExifImage(input: File | string): Promise<string> {
-  if (input instanceof File) {
+export async function sanitizeAndStripExifImage(input: File | Blob | string): Promise<string> {
+  if (input instanceof File || input instanceof Blob) {
     if (input.size > MAX_IMAGE_BYTES) {
-      throw new Error('Image file is too large. Maximum supported size is 15 MB.');
+      throw new Error('Image file is too large. Maximum supported size is 20 MB.');
     }
 
     const mime = (input.type || '').toLowerCase().trim();
-    const fileName = (input.name || '').trim();
+    const fileName = input instanceof File ? (input.name || '').trim() : '';
 
     if (mime) {
       const isAllowedMime = ALLOWED_IMAGE_MIME_TYPES.has(mime) || mime.startsWith('image/');
@@ -166,32 +166,13 @@ export async function sanitizeAndStripExifImage(input: File | string): Promise<s
       return readImageFileAsDataUrl(input);
     }
 
-    // Prefer fast object URL decode (avoids duplicating a 12MB base64 string in memory before resize)
-    let objectUrl = '';
-    try {
-      if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-        objectUrl = URL.createObjectURL(input);
-        const img = await loadImageElement(objectUrl);
-        return drawSourceToCleanJpeg(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
-      }
-    } catch {
-      // Fall through to FileReader data URL or createImageBitmap fallback
-    } finally {
-      if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-        try {
-          URL.revokeObjectURL(objectUrl);
-        } catch {
-          // Ignore revoke issues
-        }
-      }
-    }
-
+    // Use FileReader.readAsDataURL as primary reader for 100% Android WebView content:// reliability
     try {
       const dataUrl = await readImageFileAsDataUrl(input);
       const img = await loadImageElement(dataUrl);
       return drawSourceToCleanJpeg(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
     } catch {
-      // Final fallback via createImageBitmap when available (handles some mobile camera encodings)
+      // Fallback via createImageBitmap when available
       if (typeof createImageBitmap === 'function') {
         try {
           const bitmap = await createImageBitmap(input);
@@ -201,7 +182,7 @@ export async function sanitizeAndStripExifImage(input: File | string): Promise<s
             bitmap.close?.();
           }
         } catch {
-          // Fall through to decode error
+          // Fall through
         }
       }
       throw new Error('Could not decode this photo. Try taking a fresh photo or uploading a JPEG/PNG image.');
@@ -223,4 +204,21 @@ export async function sanitizeAndStripExifImage(input: File | string): Promise<s
   } catch {
     throw new Error('Could not decode the captured image. Please try again.');
   }
+}
+
+export interface ProcessedImageResult {
+  dataUrl: string;
+  base64: string;
+  mimeType: string;
+}
+
+export async function processImageFileForGemini(input: File | Blob | string): Promise<ProcessedImageResult> {
+  const dataUrl = await sanitizeAndStripExifImage(input);
+  const base64Match = dataUrl.match(/^data:image\/(?:jpeg|jpg|png|webp);base64,(.+)$/i);
+  const base64 = base64Match ? base64Match[1] : dataUrl.replace(/^data:[^;]+;base64,/, '');
+  return {
+    dataUrl,
+    base64,
+    mimeType: 'image/jpeg',
+  };
 }
