@@ -1,0 +1,124 @@
+name: Build x Diet z Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set Up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Set Up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set Up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Dependencies & Capacitor
+        run: |
+          npm install
+          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app
+
+      - name: Build Production Web Bundle
+        run: npm run build
+
+      - name: Configure Capacitor & Android Project
+        run: |
+          node -e '
+            const fs = require("fs");
+            if (!fs.existsSync("capacitor.config.ts") && !fs.existsSync("capacitor.config.json")) {
+              fs.writeFileSync("capacitor.config.json", JSON.stringify({
+                appId: "com.xdietz.app",
+                appName: "x Diet z",
+                webDir: "dist",
+                server: { androidScheme: "https" }
+              }, null, 2));
+            }
+          '
+          if [ ! -d "android" ]; then
+            npx cap add android
+          else
+            npx cap sync android
+          fi
+
+      - name: Enable Camera Permission & HTTPS-Only Traffic
+        run: |
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            if (!xml.includes("android.permission.CAMERA")) {
+              xml = xml.replace("<application", "<uses-permission android:name=\"android.permission.CAMERA\" />\n    <application");
+            }
+            if (!xml.includes("usesCleartextTraffic")) {
+              xml = xml.replace("<application", "<application android:usesCleartextTraffic=\"false\"");
+            }
+            fs.writeFileSync(manifestPath, xml);
+          '
+
+      - name: Build Release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Sign & Align Release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+            STORE_PASS="$KEYSTORE_PASSWORD"
+            ALIAS="$KEY_ALIAS"
+            KEY_PASS="$KEY_PASSWORD"
+          else
+            STORE_PASS="xdietzRelease2026"
+            ALIAS="xdietz"
+            KEY_PASS="xdietzRelease2026"
+            keytool -genkeypair -v \
+              -keystore release.jks \
+              -alias "$ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=x Diet z, O=xDietz, C=IN"
+          fi
+
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/zipalign" -v -p 4 \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            x-diet-z-aligned.apk
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks release.jks \
+            --ks-key-alias "$ALIAS" \
+            --ks-pass "pass:$STORE_PASS" \
+            --key-pass "pass:$KEY_PASS" \
+            --out x-diet-z.apk \
+            x-diet-z-aligned.apk
+
+      - name: Upload Signed APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: x-diet-z-android-apk
+          path: x-diet-z.apk
+          retention-days: 30
