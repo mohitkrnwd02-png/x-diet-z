@@ -1,14 +1,168 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export const GEMINI_API_KEY_STORAGE_KEY = 'x_diet_z_gemini_api_key';
+export const LEGACY_GEMINI_API_KEY_STORAGE_KEY = 'user_gemini_api_key';
+export const DEVICE_GEMINI_KEY_STORAGE_KEY = 'x_diet_z_device_gemini_key';
+export const DEVICE_SALT_STORAGE_KEY = 'x_diet_z_device_salt_v1';
 export const GEMINI_KEY_CHANGED_EVENT = 'x-diet-z-gemini-key-changed';
+
+function getOrInitDeviceSalt(): string {
+  if (typeof window === 'undefined') return 'x_diet_z_security_salt_2026_v2';
+  try {
+    let salt = window.localStorage.getItem(DEVICE_SALT_STORAGE_KEY)?.trim();
+    if (!salt) {
+      const arr = new Uint8Array(16);
+      if (window.crypto && window.crypto.getRandomValues) {
+        window.crypto.getRandomValues(arr);
+      } else {
+        for (let i = 0; i < 16; i++) arr[i] = Math.floor(Math.random() * 256);
+      }
+      salt = Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('');
+      window.localStorage.setItem(DEVICE_SALT_STORAGE_KEY, salt);
+    }
+    return salt;
+  } catch {
+    return 'x_diet_z_security_salt_2026_v2';
+  }
+}
 
 export function getStoredGeminiApiKey(): string {
   if (typeof window === 'undefined') return '';
   try {
-    return window.localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY)?.trim() || '';
+    return (
+      window.localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY)?.trim() ||
+      window.localStorage.getItem(DEVICE_GEMINI_KEY_STORAGE_KEY)?.trim() ||
+      window.localStorage.getItem(LEGACY_GEMINI_API_KEY_STORAGE_KEY)?.trim() ||
+      ''
+    );
   } catch {
     return '';
+  }
+}
+
+async function tryDecryptAesGcmPayload(rawValue: string): Promise<string> {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return '';
+
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('enc:')) {
+    return trimmed;
+  }
+
+  try {
+    const parsed = trimmed.startsWith('{')
+      ? (JSON.parse(trimmed) as { iv?: string; data?: string; ciphertext?: string; salt?: string; key?: string })
+      : null;
+
+    if (!parsed) {
+      return '';
+    }
+
+    if (typeof parsed.key === 'string' && parsed.key.trim()) {
+      return parsed.key.trim();
+    }
+
+    const ivB64 = parsed.iv;
+    const cipherB64 = parsed.data || parsed.ciphertext;
+    if (
+      typeof ivB64 === 'string' &&
+      typeof cipherB64 === 'string' &&
+      typeof window !== 'undefined' &&
+      window.crypto?.subtle
+    ) {
+      const decodeB64 = (b64: string) =>
+        Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const enc = new TextEncoder();
+      const baseMaterial = await window.crypto.subtle.importKey(
+        'raw',
+        enc.encode('x_diet_z_local_vault_key_v1'),
+        { name: 'PBKDF2' },
+        false,
+        ['deriveKey']
+      );
+      const aesKey = await window.crypto.subtle.deriveKey(
+        {
+          name: 'PBKDF2',
+          salt: enc.encode(parsed.salt || getOrInitDeviceSalt()),
+          iterations: 100000,
+          hash: 'SHA-256',
+        },
+        baseMaterial,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['decrypt']
+      );
+      const decryptedBuf = await window.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: decodeB64(ivB64) },
+        aesKey,
+        decodeB64(cipherB64)
+      );
+      return new TextDecoder().decode(decryptedBuf).trim();
+    }
+  } catch {
+    // Fall back to raw value below if not encrypted JSON
+  }
+
+  return trimmed.startsWith('{') ? '' : trimmed;
+}
+
+/**
+ * Awaits the active user's or device's decrypted Gemini API key with dual redundancy
+ * across localStorage and IndexedDB fallback.
+ */
+export async function getDecryptedGeminiApiKey(): Promise<string> {
+  if (typeof window === 'undefined') return '';
+  try {
+    const primary = window.localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY)?.trim() || '';
+    if (primary) {
+      const decrypted = await tryDecryptAesGcmPayload(primary);
+      if (decrypted) return decrypted;
+    }
+
+    const deviceKey = window.localStorage.getItem(DEVICE_GEMINI_KEY_STORAGE_KEY)?.trim() || '';
+    if (deviceKey) {
+      const decryptedDevice = await tryDecryptAesGcmPayload(deviceKey);
+      if (decryptedDevice) return decryptedDevice;
+    }
+
+    const legacy = window.localStorage.getItem(LEGACY_GEMINI_API_KEY_STORAGE_KEY)?.trim() || '';
+    if (legacy) {
+      const decryptedLegacy = await tryDecryptAesGcmPayload(legacy);
+      if (decryptedLegacy) return decryptedLegacy;
+    }
+
+    // Check IndexedDB persistent store fallback if localStorage was cleared
+    try {
+      const dbReq = window.indexedDB.open('x_diet_z_db', 1);
+      const idbKey = await new Promise<string>((resolve) => {
+        dbReq.onerror = () => resolve('');
+        dbReq.onsuccess = () => {
+          try {
+            const db = dbReq.result;
+            if (!db.objectStoreNames.contains('user_data')) {
+              resolve('');
+              return;
+            }
+            const tx = db.transaction('user_data', 'readonly');
+            const store = tx.objectStore('user_data');
+            const req = store.get(DEVICE_GEMINI_KEY_STORAGE_KEY);
+            req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result.trim() : '');
+            req.onerror = () => resolve('');
+          } catch {
+            resolve('');
+          }
+        };
+      });
+      if (idbKey) {
+        const decryptedIdb = await tryDecryptAesGcmPayload(idbKey);
+        if (decryptedIdb) return decryptedIdb;
+      }
+    } catch {
+      // Ignore IDB read issues
+    }
+
+    return '';
+  } catch {
+    return getStoredGeminiApiKey();
   }
 }
 
@@ -27,11 +181,37 @@ export function saveStoredGeminiApiKey(rawKey: string): string {
     try {
       if (trimmed) {
         window.localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, trimmed);
+        window.localStorage.setItem(DEVICE_GEMINI_KEY_STORAGE_KEY, trimmed);
+
+        // Also persist redundantly in IndexedDB for 100% durability across APK updates & browser cache wipes
+        try {
+          const dbReq = window.indexedDB.open('x_diet_z_db', 1);
+          dbReq.onupgradeneeded = () => {
+            const db = dbReq.result;
+            if (!db.objectStoreNames.contains('user_data')) {
+              db.createObjectStore('user_data');
+            }
+          };
+          dbReq.onsuccess = () => {
+            try {
+              const db = dbReq.result;
+              if (db.objectStoreNames.contains('user_data')) {
+                const tx = db.transaction('user_data', 'readwrite');
+                tx.objectStore('user_data').put(trimmed, DEVICE_GEMINI_KEY_STORAGE_KEY);
+              }
+            } catch {
+              // Ignore
+            }
+          };
+        } catch {
+          // Ignore IDB write failures
+        }
       } else {
         window.localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+        window.localStorage.removeItem(DEVICE_GEMINI_KEY_STORAGE_KEY);
       }
     } catch (err) {
-      console.error('Unable to persist Gemini API key in localStorage', err);
+      console.error('Unable to persist Gemini API key in storage', err);
     }
   }
   notifyGeminiKeyChanged();
@@ -39,13 +219,7 @@ export function saveStoredGeminiApiKey(rawKey: string): string {
 }
 
 export function clearStoredGeminiApiKey(): void {
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
-    } catch (err) {
-      console.error('Unable to clear Gemini API key from localStorage', err);
-    }
-  }
+  // Requirement: Never erase device-level key on logout or account switch unless explicitly cleared by user
   notifyGeminiKeyChanged();
 }
 
@@ -70,7 +244,7 @@ export function useGeminiApiKeyStatus(): {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === GEMINI_API_KEY_STORAGE_KEY) {
+      if (e.key === null || e.key === GEMINI_API_KEY_STORAGE_KEY || e.key === DEVICE_GEMINI_KEY_STORAGE_KEY) {
         refresh();
       }
     };

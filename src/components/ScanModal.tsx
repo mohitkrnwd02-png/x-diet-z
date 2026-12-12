@@ -1,7 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { FoodAnalysisResult, IngredientItem, MealCategory, MealItem, SavedMealPreset } from '../types';
 import { analyzeFoodImage, isGeminiKeyMissingError, refineFoodAnalysis } from '../services/api';
-import { useGeminiApiKeyStatus, saveStoredGeminiApiKey } from '../utils/geminiKey';
+import {
+  useGeminiApiKeyStatus,
+  saveStoredGeminiApiKey,
+} from '../utils/geminiKey';
 import {
   buildIngredientItem,
   scaleIngredientByQuantity,
@@ -9,7 +12,11 @@ import {
   summarizeIngredients,
 } from '../utils/nutrition';
 import { getTodayDateKey } from '../utils/date';
-import { compressThumbnailDataUrl } from '../utils/image';
+import {
+  compressThumbnailDataUrl,
+  downscaleVideoFrameToJpeg,
+  sanitizeAndStripExifImage,
+} from '../utils/image';
 import {
   X,
   Camera,
@@ -237,35 +244,43 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
   const capturePhoto = () => {
     if (!videoRef.current) return;
-    const video = videoRef.current;
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-      setSelectedImage(dataUrl);
+    try {
+      const video = videoRef.current;
+      const cleanDataUrl = downscaleVideoFrameToJpeg(video, 1600, 0.85);
+      setSelectedImage(cleanDataUrl);
       setThumbnailUrl(null);
-      void compressThumbnailDataUrl(dataUrl, 220, 0.65).then(setThumbnailUrl);
+      void compressThumbnailDataUrl(cleanDataUrl, 220, 0.65).then(setThumbnailUrl);
       stopCamera();
-      processImage(dataUrl);
+      void processImage(cleanDataUrl);
+    } catch (err: any) {
+      stopCamera();
+      setMode('options');
+      setError(err?.message || 'Could not capture camera frame. Please try uploading a photo instead.');
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result as string;
-      setSelectedImage(result);
+
+    setLoading(true);
+    setError(null);
+    setMissingKeyPrompt(false);
+
+    try {
+      const cleanDataUrl = await sanitizeAndStripExifImage(file);
+      setSelectedImage(cleanDataUrl);
       setThumbnailUrl(null);
-      void compressThumbnailDataUrl(result, 220, 0.65).then(setThumbnailUrl);
-      processImage(result);
-    };
-    reader.readAsDataURL(file);
+      void compressThumbnailDataUrl(cleanDataUrl, 220, 0.65).then(setThumbnailUrl);
+      await processImage(cleanDataUrl);
+    } catch (err: any) {
+      setLoading(false);
+      setMode('options');
+      setError(
+        err?.message || 'Could not process the selected photo. Please try a JPEG, PNG, or WebP image.'
+      );
+    }
   };
 
   const processImage = async (base64Img: string) => {
@@ -277,9 +292,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
-      setMissingKeyPrompt(isGeminiKeyMissingError(err));
-      setError(err?.message || 'Failed to analyze food.');
+      const keyMissing = isGeminiKeyMissingError(err);
+      setMissingKeyPrompt(keyMissing);
+      setError(err?.message || 'Failed to analyze food photo.');
       setMode('options');
+      if (keyMissing) {
+        onOpenApiKeyModal?.();
+      }
     } finally {
       setLoading(false);
     }
@@ -295,9 +314,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
-      setMissingKeyPrompt(isGeminiKeyMissingError(err));
+      const keyMissing = isGeminiKeyMissingError(err);
+      setMissingKeyPrompt(keyMissing);
       setError(err?.message || 'Failed to analyze food text.');
       setMode('text');
+      if (keyMissing) {
+        onOpenApiKeyModal?.();
+      }
     } finally {
       setLoading(false);
     }
@@ -491,7 +514,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
         {/* 2. Single Scrollable Content Area */}
         <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain">
-          {(!hasCustomApiKey || missingKeyPrompt) ? (
+          {missingKeyPrompt ? (
             <div className="p-6 sm:p-8 space-y-6">
               <div className="glass-subcard p-6 rounded-[28px] border border-[#D41514]/40 bg-[#080808] shadow-[0_24px_60px_rgba(0,0,0,0.95)] space-y-5">
                 <div className="flex items-center gap-3">

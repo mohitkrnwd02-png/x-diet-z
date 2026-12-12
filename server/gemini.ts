@@ -675,3 +675,34 @@ Rules:
     mapUpstreamGeminiError(err, 'Failed to look up ingredient nutrition.');
   }
 }
+
+export async function verifyGeminiApiKeyServer(customApiKey?: string): Promise<{ ok: true }> {
+  const trimmed = typeof customApiKey === 'string' ? customApiKey.trim() : '';
+  const ai = trimmed
+    ? new GoogleGenAI({
+        apiKey: trimmed,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      })
+    : getGeminiClient();
+
+  try {
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: 'Reply with OK.',
+      config: {
+        temperature: 0,
+        maxOutputTokens: 4,
+      },
+    });
+    if (!response) {
+      throw new GeminiServerError(502, 'Gemini API returned an empty verification response.');
+    }
+    return { ok: true };
+  } catch (err) {
+    mapUpstreamGeminiError(err, 'Unable to verify that Gemini API key.');
+  }
+}

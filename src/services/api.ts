@@ -161,3 +161,15 @@ export async function fetchNutritionInsights(
   };
 }
 
+export async function verifyGeminiApiKey(
+  apiKey?: string,
+  signal?: AbortSignal
+): Promise<void> {
+  await postGeminiApi<{ ok: boolean }>(
+    '/api/gemini/verify-key',
+    { apiKey: apiKey?.trim() || undefined },
+    'Unable to verify Gemini API key.',
+    signal
+  );
+}
+

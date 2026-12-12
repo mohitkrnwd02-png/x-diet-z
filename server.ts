@@ -11,6 +11,7 @@ import {
   fetchNutritionInsightsServer,
   lookupIngredientNutritionServer,
   refineFoodAnalysisServer,
+  verifyGeminiApiKeyServer,
 } from './server/gemini';
 
 dotenv.config();
@@ -144,6 +145,24 @@ async function startServer() {
       res.json({ items });
     } catch (err) {
       handleApiError(res, err, 'Failed to look up ingredient nutrition.');
+    }
+  });
+
+  app.post('/api/gemini/verify-key', async (req, res) => {
+    try {
+      const apiKey = req.body?.apiKey;
+      if (apiKey !== undefined && typeof apiKey !== 'string') {
+        res.status(400).json({ error: 'Invalid API key payload.' });
+        return;
+      }
+      if (typeof apiKey === 'string' && apiKey.length > 500) {
+        res.status(400).json({ error: 'API key payload is too long.' });
+        return;
+      }
+      const result = await verifyGeminiApiKeyServer(apiKey);
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err, 'Unable to verify that Gemini API key.');
     }
   });
 

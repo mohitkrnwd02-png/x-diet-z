@@ -6,7 +6,7 @@ import {
   saveStoredGeminiApiKey,
   useGeminiApiKeyStatus,
 } from '../utils/geminiKey';
-import { verifyGeminiApiKeyDirect } from '../services/geminiDirect';
+import { verifyGeminiApiKey } from '../services/api';
 import {
   KeyRound,
   Eye,
@@ -56,7 +56,7 @@ export const GeminiApiKeyPanel: React.FC<GeminiApiKeyPanelProps> = ({
     saveStoredGeminiApiKey(trimmed);
     setTesting(true);
     try {
-      await verifyGeminiApiKeyDirect(trimmed);
+      await verifyGeminiApiKey(trimmed);
       setVerifiedKeySnapshot(trimmed);
       setStatusMessage('Key verified & active');
       onVerifiedSuccess?.();
