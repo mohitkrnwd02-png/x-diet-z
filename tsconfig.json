@@ -22,7 +22,10 @@
       ]
     },
     "allowImportingTsExtensions": true,
-    "noEmit": true
+    "noEmit": true,
+    "allowSyntheticDefaultImports": true
   },
-  "exclude": ["dist"]
+  "exclude": [
+    "dist"
+  ]
 }
