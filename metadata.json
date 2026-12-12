@@ -1,6 +1,6 @@
 {
-  "name": "Cal AI - AI Calorie Tracker",
-  "description": "AI-powered calorie scanner and nutrition tracker. Snap a photo of your food to instantly estimate calories and macros.",
+  "name": "x Diet z",
+  "description": "x Diet z — Precision Macro HUD. AI-powered meal scanner and clinical IFCT & USDA macro tracker.",
   "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
