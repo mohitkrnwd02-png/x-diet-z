@@ -19,7 +19,6 @@ import {
 } from '../utils/navFeedback';
 import { BrandLogo } from '../components/BrandLogo';
 import { HeaderKeyActions } from '../components/ApiKeyStatusPill';
-import { GeminiApiKeyPanel } from '../components/GeminiApiKeyPanel';
 import {
   RotateCcw,
   Check,
@@ -707,11 +706,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </button>
           )}
         </div>
-      </SpecularGlassCard>
-
-      {/* Gemini AI API Key Card */}
-      <SpecularGlassCard className="rounded-3xl p-6">
-        <GeminiApiKeyPanel variant="card" />
       </SpecularGlassCard>
 
       {/* App Settings */}

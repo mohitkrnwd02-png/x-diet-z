@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { FoodAnalysisResult, IngredientItem, MealCategory, MealItem, SavedMealPreset } from '../types';
 import { analyzeFoodImage, isGeminiKeyMissingError, refineFoodAnalysis } from '../services/api';
-import { useGeminiApiKeyStatus } from '../utils/geminiKey';
+import { useGeminiApiKeyStatus, saveStoredGeminiApiKey } from '../utils/geminiKey';
 import {
   buildIngredientItem,
   scaleIngredientByQuantity,
@@ -48,7 +48,8 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   initialTextQuery,
   targetDate,
 }) => {
-  const { hasKey: hasCustomApiKey } = useGeminiApiKeyStatus();
+  const { hasKey: hasCustomApiKey, refresh: refreshApiKey } = useGeminiApiKeyStatus();
+  const [fallbackApiKeyInput, setFallbackApiKeyInput] = useState('');
   const [mode, setMode] = useState<'options' | 'camera' | 'upload' | 'text' | 'result'>('options');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
@@ -427,6 +428,67 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
         {/* 2. Single Scrollable Content Area */}
         <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          {(!hasCustomApiKey || missingKeyPrompt) ? (
+            <div className="p-6 sm:p-8 space-y-6">
+              <div className="glass-subcard p-6 rounded-[28px] border border-[#D41514]/40 bg-[#080808] shadow-[0_24px_60px_rgba(0,0,0,0.95)] space-y-5">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl glass-btn-crimson flex items-center justify-center text-white shadow-[0_0_20px_rgba(212,21,20,0.6)]">
+                    <KeyRound className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-extrabold text-[#CDCBCA] tracking-tight">Gemini API Key Required</h3>
+                    <p className="text-xs text-[#8E8D8C]">Paste your free Google Gemini API key to start scanning meals.</p>
+                  </div>
+                </div>
+
+                {error && (
+                  <div className="p-3.5 bg-[#D41514]/15 border border-[#D41514]/40 rounded-2xl text-xs text-[#E63946] flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-[#8E8D8C]">Google Gemini API Key</label>
+                    <a
+                      href="https://aistudio.google.com/api-keys"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] text-[#D41514] hover:text-[#ff3b30] font-semibold underline underline-offset-2 transition-colors flex items-center gap-1"
+                    >
+                      <span>Get Free API Key ↗</span>
+                    </a>
+                  </div>
+                  <input
+                    type="password"
+                    value={fallbackApiKeyInput}
+                    onChange={(e) => setFallbackApiKeyInput(e.target.value)}
+                    placeholder="AIzaSy..."
+                    className="glass-well w-full rounded-xl px-4 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = fallbackApiKeyInput.trim();
+                    if (!clean) return;
+                    saveStoredGeminiApiKey(clean);
+                    refreshApiKey();
+                    setMissingKeyPrompt(false);
+                    setError(null);
+                    setFallbackApiKeyInput('');
+                  }}
+                  className="w-full py-3.5 px-4 rounded-xl font-semibold text-sm bg-[#D41514] hover:bg-[#b81110] text-white shadow-[0_0_20px_rgba(212,21,20,0.4)] transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+                >
+                  <span>Save &amp; Continue</span>
+                  <Sparkles className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
           {/* Loading State */}
           {loading && (
             <div className="min-h-full p-8 sm:p-12 flex flex-col items-center justify-center space-y-4">
@@ -771,6 +833,8 @@ export const ScanModal: React.FC<ScanModalProps> = ({
                 </p>
               </div>
             </div>
+          )}
+            </>
           )}
         </div>
 

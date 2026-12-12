@@ -5,6 +5,7 @@ import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
 import { Eye, EyeOff, Lock, User, Mail, ArrowRight, ShieldCheck, Sparkles, KeyRound } from 'lucide-react';
 import { secureGetItemSync, secureSetItemSync } from '../utils/appShield';
 import { generateSaltHex, deriveSlowPasswordHash, constantTimeEqual } from '../utils/security';
+import { saveStoredGeminiApiKey } from '../utils/geminiKey';
 
 export interface RegisteredAccount {
   id: string;
@@ -122,6 +123,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [fullNameInput, setFullNameInput] = useState('');
+  const [signupApiKeyInput, setSignupApiKeyInput] = useState('');
+  const [signinApiKeyInput, setSigninApiKeyInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [keepSignedIn, setKeepSignedIn] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -271,6 +274,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
         updatedAt: new Date().toISOString(),
       };
 
+      if (signupApiKeyInput.trim()) {
+        saveStoredGeminiApiKey(signupApiKeyInput.trim());
+      }
+
       saveRegisteredAccounts([...accounts, newAccount]);
 
       const sessionToken = `sess_${Math.random().toString(36).substring(2)}_${Date.now()}`;
@@ -314,6 +321,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
       try {
         window.localStorage.removeItem(LOCKOUT_STATE_KEY);
       } catch {}
+
+      if (signinApiKeyInput.trim()) {
+        saveStoredGeminiApiKey(signinApiKeyInput.trim());
+      }
 
       const sessionToken = `sess_${Math.random().toString(36).substring(2)}_${Date.now()}`;
       saveStoredSession({
@@ -705,6 +716,34 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
                   </div>
                 )}
 
+                {authMode === 'signup' && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-xs font-semibold text-[#8E8D8C]">Gemini API Key (Optional)</label>
+                      <a
+                        href="https://aistudio.google.com/api-keys"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] text-[#D41514] hover:text-[#ff3b30] font-semibold underline underline-offset-2 transition-colors flex items-center gap-1"
+                      >
+                        <span>Get Free API Key ↗</span>
+                      </a>
+                    </div>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
+                        <KeyRound className="w-4 h-4" />
+                      </div>
+                      <input
+                        type="password"
+                        value={signupApiKeyInput}
+                        onChange={(e) => setSignupApiKeyInput(e.target.value)}
+                        placeholder="AIzaSy..."
+                        className="glass-well w-full rounded-xl pl-10 pr-4 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label className="text-xs font-semibold text-[#8E8D8C] mb-1.5 block">Email or Username</label>
                   <div className="relative">
@@ -779,6 +818,34 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
                         value={confirmPasswordInput}
                         onChange={(e) => setConfirmPasswordInput(e.target.value)}
                         placeholder="••••••••"
+                        className="glass-well w-full rounded-xl pl-10 pr-4 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {authMode === 'signin' && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-xs font-semibold text-[#8E8D8C]">Gemini API Key (Optional)</label>
+                      <a
+                        href="https://aistudio.google.com/api-keys"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] text-[#D41514] hover:text-[#ff3b30] font-semibold underline underline-offset-2 transition-colors flex items-center gap-1"
+                      >
+                        <span>Get Free API Key ↗</span>
+                      </a>
+                    </div>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
+                        <KeyRound className="w-4 h-4" />
+                      </div>
+                      <input
+                        type="password"
+                        value={signinApiKeyInput}
+                        onChange={(e) => setSigninApiKeyInput(e.target.value)}
+                        placeholder="AIzaSy..."
                         className="glass-well w-full rounded-xl pl-10 pr-4 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
                       />
                     </div>

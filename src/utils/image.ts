@@ -1,5 +1,5 @@
 /**
- * Resize and compress a food image data URL onto an offscreen 220x220 HTML5 canvas
+ * Resize and compress a food image data URL onto an offscreen HTML5 canvas
  * using a centered cover crop and JPEG quality 0.65 (~8–12 KB).
  */
 export function compressThumbnailDataUrl(
@@ -63,5 +63,68 @@ export function readImageFileAsDataUrl(file: File): Promise<string> {
     };
     reader.onerror = () => reject(new Error('Failed to load selected image.'));
     reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Restricts meal photo uploads strictly to image/jpeg, image/png, and image/webp
+ * with max 8 MB size, and draws onto offscreen canvas to strip EXIF metadata.
+ */
+export async function sanitizeAndStripExifImage(input: File | string): Promise<string> {
+  if (input instanceof File) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(input.type)) {
+      throw new Error('Invalid image type. Please upload a JPEG, PNG, or WebP image.');
+    }
+    if (input.size > 8 * 1024 * 1024) {
+      throw new Error('Image file is too large. Maximum size is 8 MB.');
+    }
+  }
+
+  const dataUrl = input instanceof File ? await readImageFileAsDataUrl(input) : input;
+
+  return new Promise((resolve) => {
+    if (typeof document === 'undefined' || !dataUrl) {
+      resolve(dataUrl);
+      return;
+    }
+
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width || 800;
+        const h = img.naturalHeight || img.height || 800;
+        const maxDim = 1200;
+        let drawW = w;
+        let drawH = h;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          drawW = Math.round(w * ratio);
+          drawH = Math.round(h * ratio);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = drawW;
+        canvas.height = drawH;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+
+        ctx.fillStyle = '#080808';
+        ctx.fillRect(0, 0, drawW, drawH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, drawW, drawH);
+
+        const cleanDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        resolve(cleanDataUrl || dataUrl);
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
   });
 }
