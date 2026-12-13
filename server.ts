@@ -1,149 +1,87 @@
+import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
-import dotenv from 'dotenv';
 import {
-  GeminiServerError,
   analyzeFoodImageServer,
   estimateQuickMealServer,
   fetchNutritionInsightsServer,
+  GeminiRouteError,
   lookupIngredientNutritionServer,
   refineFoodAnalysisServer,
 } from './server/gemini';
 
-dotenv.config();
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-function handleApiError(res: express.Response, err: unknown, fallbackMessage: string) {
-  if (err instanceof GeminiServerError) {
-    res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+function handleGeminiRouteError(res: express.Response, err: unknown) {
+  if (err instanceof GeminiRouteError) {
+    res.status(err.status).json({ error: err.message, code: err.code });
     return;
   }
-  const message = err instanceof Error ? err.message : fallbackMessage;
-  res.status(500).json({ error: message || fallbackMessage });
+  const message = err instanceof Error && err.message ? err.message : 'Internal server error';
+  res.status(500).json({ error: message, code: 'UPSTREAM' });
 }
 
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
+
   app.use(express.json({ limit: '10mb' }));
 
   app.post('/api/gemini/quick-estimate', async (req, res) => {
     try {
-      const foodDescription = req.body?.foodDescription;
-      if (typeof foodDescription !== 'string' || !foodDescription.trim()) {
-        res.status(400).json({ error: 'Please enter a food name or meal description.' });
-        return;
-      }
-      if (foodDescription.length > 1000) {
-        res.status(400).json({ error: 'Food description is too long (max 1000 characters).' });
-        return;
-      }
-      const result = await estimateQuickMealServer(foodDescription);
+      const result = await estimateQuickMealServer(req.body?.foodDescription);
       res.json(result);
     } catch (err) {
-      handleApiError(res, err, 'Failed to estimate macros with AI.');
-    }
-  });
-
-  app.post('/api/gemini/analyze-food', async (req, res) => {
-    try {
-      const imageBase64 = req.body?.imageBase64;
-      const promptText = req.body?.promptText;
-
-      if (imageBase64 !== undefined && typeof imageBase64 !== 'string') {
-        res.status(400).json({ error: 'Invalid image payload.' });
-        return;
-      }
-      if (promptText !== undefined && typeof promptText !== 'string') {
-        res.status(400).json({ error: 'Invalid prompt text payload.' });
-        return;
-      }
-      if (typeof promptText === 'string' && promptText.length > 2000) {
-        res.status(400).json({ error: 'Food description is too long (max 2000 characters).' });
-        return;
-      }
-      if (!imageBase64 && (!promptText || !promptText.trim())) {
-        res.status(400).json({ error: 'Please provide either an image or a food description.' });
-        return;
-      }
-
-      const result = await analyzeFoodImageServer(imageBase64, promptText);
-      res.json(result);
-    } catch (err) {
-      handleApiError(res, err, 'Failed to analyze food with Gemini AI.');
-    }
-  });
-
-  app.post('/api/gemini/refine-food', async (req, res) => {
-    try {
-      const currentAnalysis = req.body?.currentAnalysis;
-      const refinementNote = req.body?.refinementNote;
-      const imageBase64 = req.body?.imageBase64;
-
-      if (!currentAnalysis || typeof currentAnalysis !== 'object') {
-        res.status(400).json({ error: 'Invalid currentAnalysis payload.' });
-        return;
-      }
-      if (typeof refinementNote !== 'string' || !refinementNote.trim()) {
-        res.status(400).json({ error: 'Please enter a refinement note or ingredient to add.' });
-        return;
-      }
-      if (refinementNote.length > 1000) {
-        res.status(400).json({ error: 'Refinement note is too long (max 1000 characters).' });
-        return;
-      }
-      if (imageBase64 !== undefined && typeof imageBase64 !== 'string') {
-        res.status(400).json({ error: 'Invalid image payload.' });
-        return;
-      }
-
-      const result = await refineFoodAnalysisServer(currentAnalysis, refinementNote, imageBase64);
-      res.json(result);
-    } catch (err) {
-      handleApiError(res, err, 'Failed to refine meal breakdown.');
-    }
-  });
-
-  app.post('/api/gemini/insights', async (req, res) => {
-    try {
-      const userProfile = req.body?.userProfile;
-      const loggedMeals = req.body?.loggedMeals;
-
-      if (!userProfile || typeof userProfile !== 'object') {
-        res.status(400).json({ error: 'Invalid userProfile payload.' });
-        return;
-      }
-      if (!Array.isArray(loggedMeals)) {
-        res.status(400).json({ error: 'Invalid loggedMeals payload.' });
-        return;
-      }
-
-      const result = await fetchNutritionInsightsServer(userProfile, loggedMeals);
-      res.json(result);
-    } catch (err) {
-      handleApiError(res, err, 'Failed to generate nutrition insights.');
+      handleGeminiRouteError(res, err);
     }
   });
 
   app.post('/api/gemini/lookup-ingredient', async (req, res) => {
     try {
-      const itemQuery = req.body?.itemQuery;
-      if (typeof itemQuery !== 'string' || !itemQuery.trim()) {
-        res.status(400).json({ error: 'Please enter an ingredient or food item to add.' });
-        return;
-      }
-      if (itemQuery.length > 500) {
-        res.status(400).json({ error: 'Item description is too long (max 500 characters).' });
-        return;
-      }
-      const items = await lookupIngredientNutritionServer(itemQuery);
-      res.json({ items });
+      const result = await lookupIngredientNutritionServer(req.body?.itemQuery);
+      res.json(result);
     } catch (err) {
-      handleApiError(res, err, 'Failed to look up ingredient nutrition.');
+      handleGeminiRouteError(res, err);
+    }
+  });
+
+  app.post('/api/gemini/analyze-food', async (req, res) => {
+    try {
+      const result = await analyzeFoodImageServer({
+        imageBase64: req.body?.imageBase64,
+        promptText: req.body?.promptText,
+      });
+      res.json(result);
+    } catch (err) {
+      handleGeminiRouteError(res, err);
+    }
+  });
+
+  app.post('/api/gemini/refine-food', async (req, res) => {
+    try {
+      const result = await refineFoodAnalysisServer({
+        currentAnalysis: req.body?.currentAnalysis,
+        refinementNote: req.body?.refinementNote,
+        imageBase64: req.body?.imageBase64,
+      });
+      res.json(result);
+    } catch (err) {
+      handleGeminiRouteError(res, err);
+    }
+  });
+
+  app.post('/api/gemini/insights', async (req, res) => {
+    try {
+      const result = await fetchNutritionInsightsServer({
+        userProfile: req.body?.userProfile,
+        loggedMeals: req.body?.loggedMeals,
+      });
+      res.json(result);
+    } catch (err) {
+      handleGeminiRouteError(res, err);
     }
   });
 

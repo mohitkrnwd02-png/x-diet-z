@@ -37,6 +37,7 @@ import {
 } from './utils/persistentStore';
 import { getTodayDateKey, getTodayLocalKey } from './utils/date';
 import { applyCalorieAdjustment, calculateAtwaterCalories, round1 } from './utils/nutrition';
+import { calculateLoggingStreak } from './utils/streak';
 import { HomeScreen } from './screens/HomeScreen';
 import { Navbar } from './components/Navbar';
 import { HydrationPromptBanner } from './components/HydrationPromptBanner';
@@ -723,6 +724,17 @@ export default function App() {
 
   const allMeals = useMemo(() => flattenMealsByDate(mealsByDate), [mealsByDate]);
   const todayWaterConsumed = waterLogs[todayKey] !== undefined ? waterLogs[todayKey] : 0;
+  const streakStats = useMemo(
+    () => calculateLoggingStreak(mealsByDate, todayKey),
+    [mealsByDate, todayKey]
+  );
+
+  useEffect(() => {
+    if (!isStorageReadyRef.current) return;
+    setProfile((prev) =>
+      prev.streak === streakStats.streak ? prev : { ...prev, streak: streakStats.streak }
+    );
+  }, [streakStats.streak]);
 
   const playHydrationChime = useCallback(() => {
     try {
@@ -1275,6 +1287,7 @@ export default function App() {
             todayKey={todayKey}
             onSelectDate={setSelectedDate}
             mealsByDate={mealsByDate}
+            streakStats={streakStats}
             presets={presets}
             recipesCount={recipes.length}
             weightLogs={weightLogs}

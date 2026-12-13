@@ -9,6 +9,7 @@ import {
   HydrationReminderSettings,
 } from '../types';
 import { summarizeMeals } from '../utils/nutrition';
+import { calculateLoggingStreak, LoggingStreakStats } from '../utils/streak';
 import {
   formatDateLabel,
   formatFullDateLabel,
@@ -43,6 +44,7 @@ import {
   Check,
   Circle,
   Lock,
+  Flame,
 } from 'lucide-react';
 
 interface HomeScreenProps {
@@ -52,6 +54,7 @@ interface HomeScreenProps {
   todayKey: string;
   onSelectDate: (dateKey: string) => void;
   mealsByDate: MealsByDate;
+  streakStats?: LoggingStreakStats;
   presets: SavedMealPreset[];
   recipesCount?: number;
   weightLogs: WeightEntry[];
@@ -84,6 +87,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   todayKey,
   onSelectDate,
   mealsByDate,
+  streakStats,
   presets,
   recipesCount = 0,
   weightLogs,
@@ -109,6 +113,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenHistory,
 }) => {
   const [expandedMealId, setExpandedMealId] = useState<string | null>(null);
+  const [showStreakDetails, setShowStreakDetails] = useState(false);
   const [justLoggedPresetId, setJustLoggedPresetId] = useState<string | null>(null);
   const [savedMealIds, setSavedMealIds] = useState<Record<string, boolean>>({});
   const [lightboxItem, setLightboxItem] = useState<{
@@ -399,6 +404,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setSavedMealIds((prev) => ({ ...prev, [meal.id]: true }));
   };
 
+  const resolvedStreak = useMemo(
+    () => streakStats ?? calculateLoggingStreak(mealsByDate, todayKey),
+    [streakStats, mealsByDate, todayKey]
+  );
+
   return (
     <div className="pb-6 pt-3 px-4 sm:px-6 max-w-md md:max-w-3xl lg:max-w-5xl mx-auto space-y-6">
       {/* Sticky Hyper-Liquid Glass Top Header */}
@@ -407,6 +417,80 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <h1 className="leading-tight shrink-0">
             <BrandLogo size="md" showTagline={false} />
           </h1>
+
+          {/* Daily Streak Counter Badge */}
+          <button
+            type="button"
+            onClick={() => {
+              void playPureDewPluck('tab');
+              triggerNavHaptic('tab');
+              setShowStreakDetails((prev) => !prev);
+            }}
+            aria-expanded={showStreakDetails}
+            aria-label={`Daily logging streak: ${resolvedStreak.streak} ${
+              resolvedStreak.streak === 1 ? 'day' : 'days'
+            }. ${
+              resolvedStreak.loggedToday
+                ? 'Today logged.'
+                : resolvedStreak.streak > 0
+                ? 'Mark a meal complete today to keep your streak.'
+                : 'Complete a meal today to start your streak.'
+            }`}
+            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border transition-all shrink-0 ${
+              resolvedStreak.loggedToday && resolvedStreak.streak > 0
+                ? 'border-[#D41514]/70 bg-[#D41514]/14 shadow-[0_0_16px_rgba(212,21,20,0.28)]'
+                : resolvedStreak.streak > 0
+                ? 'border-[#CDCBCA]/32 bg-white/[0.04] hover:border-[#CDCBCA]/50'
+                : 'border-[#CDCBCA]/18 bg-[#080808]/60 hover:border-[#CDCBCA]/35'
+            }`}
+          >
+            <div
+              className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                resolvedStreak.loggedToday && resolvedStreak.streak > 0
+                  ? 'bg-[#D41514]/25 text-[#D41514]'
+                  : resolvedStreak.streak > 0
+                  ? 'bg-[#E63946]/15 text-[#E63946]'
+                  : 'bg-white/[0.04] text-[#8E8D8C]'
+              }`}
+            >
+              <Flame
+                className={`w-3.5 h-3.5 ${
+                  resolvedStreak.loggedToday && resolvedStreak.streak > 0 ? 'fill-[#D41514]/35' : ''
+                }`}
+              />
+            </div>
+            <div className="text-left leading-none">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`text-xs font-extrabold tabular-nums ${
+                    resolvedStreak.streak > 0 ? 'text-[#FFFFFF]' : 'text-[#CDCBCA]/75'
+                  }`}
+                >
+                  {resolvedStreak.streak}
+                </span>
+                <span className="text-[9.5px] font-mono uppercase tracking-[0.08em] text-[#CDCBCA]/75">
+                  {resolvedStreak.streak === 1 ? 'DAY' : 'DAYS'}
+                </span>
+                {resolvedStreak.streak > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      resolvedStreak.loggedToday
+                        ? 'bg-[#D41514] shadow-[0_0_8px_#D41514]'
+                        : 'bg-[#E63946] animate-pulse'
+                    }`}
+                  />
+                )}
+              </div>
+              <span className="block text-[9px] font-mono uppercase tracking-[0.1em] text-[#8E8D8C] mt-0.5">
+                {resolvedStreak.loggedToday
+                  ? 'STREAK ACTIVE'
+                  : resolvedStreak.streak > 0
+                  ? 'LOG TODAY'
+                  : 'NO STREAK'}
+              </span>
+            </div>
+          </button>
         </div>
         <p className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#CDCBCA]/55 leading-tight truncate mt-1.5">
           <span>PRECISION MACRO HUD</span>
@@ -414,11 +498,45 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <span className="text-[#CDCBCA]/90 font-sans normal-case tracking-normal text-[11px] font-medium">
             {profile.name}
           </span>
-          <span aria-hidden="true"> · </span>
-          <span className="text-[#E63946] font-sans normal-case tracking-normal text-[11px] font-semibold tabular-nums">
-            {profile.streak}d streak
-          </span>
         </p>
+
+        {showStreakDetails && (
+          <div className="mt-2.5 pt-2.5 border-t border-white/[0.08] space-y-2">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="glass-well rounded-xl px-2.5 py-2 text-center">
+                <span className="block text-[9.5px] font-mono uppercase tracking-[0.08em] text-[#8E8D8C]">
+                  Current
+                </span>
+                <span className="block text-sm font-extrabold text-[#FFFFFF] tabular-nums mt-0.5">
+                  {resolvedStreak.streak}d
+                </span>
+              </div>
+              <div className="glass-well rounded-xl px-2.5 py-2 text-center">
+                <span className="block text-[9.5px] font-mono uppercase tracking-[0.08em] text-[#8E8D8C]">
+                  Best Run
+                </span>
+                <span className="block text-sm font-extrabold text-[#CDCBCA] tabular-nums mt-0.5">
+                  {resolvedStreak.longestStreak}d
+                </span>
+              </div>
+              <div className="glass-well rounded-xl px-2.5 py-2 text-center">
+                <span className="block text-[9.5px] font-mono uppercase tracking-[0.08em] text-[#8E8D8C]">
+                  Days Logged
+                </span>
+                <span className="block text-sm font-extrabold text-[#CDCBCA] tabular-nums mt-0.5">
+                  {resolvedStreak.totalActiveDays}
+                </span>
+              </div>
+            </div>
+            <p className="text-[11px] text-[#CDCBCA]/75 leading-snug">
+              {resolvedStreak.loggedToday
+                ? 'Today is logged — your consecutive daily streak is active.'
+                : resolvedStreak.streak > 0
+                ? 'Mark a meal complete today to extend your consecutive logging streak.'
+                : 'Mark your first meal complete today to start a daily logging streak.'}
+            </p>
+          </div>
+        )}
       </SpecularGlassCard>
 
       {/* Compact Liquid Glass Date Switcher Bar */}

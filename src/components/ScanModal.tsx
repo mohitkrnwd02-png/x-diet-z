@@ -228,7 +228,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
     if (!videoRef.current) return;
     try {
       const video = videoRef.current;
-      const cleanDataUrl = downscaleVideoFrameToJpeg(video, 1280, 0.82);
+      const cleanDataUrl = downscaleVideoFrameToJpeg(video, 1024, 0.82);
       setSelectedImage(cleanDataUrl);
       setThumbnailUrl(null);
       void compressThumbnailDataUrl(cleanDataUrl, 220, 0.65).then(setThumbnailUrl);
@@ -273,7 +273,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
-      setError(err?.message || 'Failed to analyze food photo.');
+      setError(err?.message || 'Unexpected error analyzing food photo.');
       setMode('options');
     } finally {
       setLoading(false);
@@ -289,7 +289,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
-      setError(err?.message || 'Failed to analyze food text.');
+      setError(err?.message || 'Unexpected error analyzing food text.');
       setMode('text');
     } finally {
       setLoading(false);
@@ -382,7 +382,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(refined));
       setRefinementNote('');
     } catch (err: any) {
-      setError(err?.message || 'Could not refine meal with your note.');
+      setError(err?.message || 'Unexpected error refining meal breakdown.');
     } finally {
       setRefining(false);
     }
@@ -638,7 +638,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
             <div className="mx-5 sm:mx-6 mt-5 glass-subcard p-4 bg-[#D41514]/12 border border-[#D41514]/45 rounded-2xl space-y-3">
               <div className="relative z-10 flex items-start gap-2.5 text-[#CDCBCA] text-xs sm:text-sm">
                 <AlertCircle className="w-5 h-5 text-[#D41514] shrink-0 mt-0.5" />
-                <span className="leading-relaxed font-medium">{error}</span>
+                <span className="leading-relaxed font-medium break-words">{error}</span>
               </div>
               {onUseManualMacros && (
                 <div className="relative z-10 flex flex-col sm:flex-row gap-2">

@@ -78,7 +78,7 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
 const ALLOWED_IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i;
 const BLOCKED_NON_IMAGE_EXTENSIONS = /\.(pdf|txt|csv|json|xml|html?|mp4|mov|avi|mp3|wav|zip|apk)$/i;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
-const MAX_DIMENSION_PX = 1280;
+const MAX_DIMENSION_PX = 1024;
 
 function drawSourceToCleanJpeg(
   source: CanvasImageSource,
