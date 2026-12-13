@@ -1,4 +1,6 @@
-[x_diet_z_github_readme.md](https://github.com/user-attachments/files/36272436/x_diet_z_github_readme.md)
+<div align="center">
+     <img src="Gemini_Generated_Image_v2agbxv2agbxv2ag.png" alt="x Diet z Banner" width="100%">
+   </div>
 <div align="center">
 
 <br />
