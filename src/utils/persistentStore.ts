@@ -15,6 +15,7 @@ export const X_DIET_Z_DB_NAME = 'x_diet_z_db';
 export const X_DIET_Z_DB_VERSION = 1;
 export const X_DIET_Z_STORE_NAME = 'user_data';
 export const X_DIET_Z_META_KEY = 'x_diet_z_meta_v1';
+export const GEMINI_API_KEY_STORAGE_KEY = 'x_diet_z_gemini_api_key';
 
 // Legacy v1/v2 keys & DB preserved solely for seamless 1-time migration & old backup imports
 const LEGACY_IDB_NAME = 'diet_paglu_durable_db';
@@ -177,10 +178,12 @@ export function groupMealsByDate(meals: MealItem[]): MealsByDate {
       typeof meal.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(meal.date)
         ? meal.date
         : fallbackDate;
+    const isCompleted = meal.isCompleted === true;
     const normalizedMeal: MealItem = {
       ...meal,
       date: dateKey,
-      isCompleted: meal.isCompleted === true,
+      isCompleted,
+      isLocked: isCompleted,
     };
     if (!grouped[dateKey]) {
       grouped[dateKey] = [];
@@ -199,11 +202,15 @@ export function normalizeMealsByDate(raw: MealsByDate | undefined | null): Meals
     if (!Array.isArray(list)) continue;
     normalized[dateKey] = list
       .filter((m): m is MealItem => Boolean(m && typeof m === 'object'))
-      .map((m) => ({
-        ...m,
-        date: typeof m.date === 'string' && m.date ? m.date : dateKey,
-        isCompleted: m.isCompleted === true,
-      }));
+      .map((m) => {
+        const isCompleted = m.isCompleted === true;
+        return {
+          ...m,
+          date: typeof m.date === 'string' && m.date ? m.date : dateKey,
+          isCompleted,
+          isLocked: isCompleted,
+        };
+      });
   }
   return normalized;
 }
@@ -280,6 +287,28 @@ async function idbPut(key: string, value: unknown): Promise<void> {
     try {
       const tx = db.transaction(X_DIET_Z_STORE_NAME, 'readwrite');
       tx.objectStore(X_DIET_Z_STORE_NAME).put(value, key);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+async function idbDeleteKey(key: string): Promise<void> {
+  const db = await openMainDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(X_DIET_Z_STORE_NAME, 'readwrite');
+      tx.objectStore(X_DIET_Z_STORE_NAME).delete(key);
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -440,6 +469,79 @@ export async function requestPersistentStorage(): Promise<boolean> {
     // Ignore unsupported environments
   }
   return false;
+}
+
+// ---------- Gemini API Key Redundant Storage (localStorage + IndexedDB) ----------
+
+function unwrapStoredApiKey(raw: string | null | undefined): string {
+  if (typeof raw !== 'string') return '';
+  let trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (typeof parsed === 'string') {
+        trimmed = parsed.trim();
+      }
+    } catch {
+      // Keep trimmed string
+    }
+  }
+  return trimmed;
+}
+
+export function getGeminiApiKeySync(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return unwrapStoredApiKey(window.localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY));
+  } catch {
+    return '';
+  }
+}
+
+export async function saveGeminiApiKey(rawKey: string): Promise<string> {
+  const trimmed = unwrapStoredApiKey(rawKey);
+  if (typeof window !== 'undefined') {
+    try {
+      if (trimmed) {
+        window.localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, trimmed);
+      } else {
+        window.localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+      }
+    } catch (err) {
+      console.error('Error saving Gemini API key to localStorage', err);
+    }
+  }
+  if (trimmed) {
+    await idbPut(GEMINI_API_KEY_STORAGE_KEY, trimmed);
+  } else {
+    await idbDeleteKey(GEMINI_API_KEY_STORAGE_KEY);
+  }
+  return trimmed;
+}
+
+export async function getGeminiApiKey(): Promise<string> {
+  const syncKey = getGeminiApiKeySync();
+  if (syncKey) {
+    void idbPut(GEMINI_API_KEY_STORAGE_KEY, syncKey);
+    return syncKey;
+  }
+  try {
+    const idbKey = unwrapStoredApiKey(await idbGet<string>(GEMINI_API_KEY_STORAGE_KEY));
+    if (idbKey) {
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, idbKey);
+        } catch {
+          // Ignore quota errors
+        }
+      }
+      return idbKey;
+    }
+  } catch {
+    // Ignore IDB read failure
+  }
+  return '';
 }
 
 // ---------- Synchronous Meta Boot State (`x_diet_z_meta_v1`) ----------
@@ -1524,6 +1626,7 @@ export async function resetAllLocalAppData(): Promise<string> {
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.removeItem(X_DIET_Z_META_KEY);
+      window.localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
       window.localStorage.removeItem('x_diet_z_accounts_v1');
       window.localStorage.removeItem('x_diet_z_session_v1');
       window.localStorage.removeItem('x_diet_z_lockout_v1');

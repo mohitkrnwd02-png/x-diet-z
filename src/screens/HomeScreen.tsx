@@ -20,7 +20,6 @@ import { WeightLogCard } from '../components/WeightLogCard';
 import { WaterTrackerCard } from '../components/WaterTrackerCard';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
 import { BrandLogo } from '../components/BrandLogo';
-import { HeaderKeyActions } from '../components/ApiKeyStatusPill';
 import { FoodVisualBadge } from '../components/FoodVisualBadge';
 import { LaserScanPlateIllustration } from '../components/LaserScanPlateIllustration';
 import {
@@ -43,6 +42,7 @@ import {
   X,
   Check,
   Circle,
+  Lock,
 } from 'lucide-react';
 
 interface HomeScreenProps {
@@ -58,7 +58,7 @@ interface HomeScreenProps {
   waterLogs: Record<string, number>;
   hydrationReminders: HydrationReminderSettings;
   onDeleteMeal: (id: string, dateKey: string) => void;
-  onToggleMealComplete: (id: string, dateKey: string) => void;
+  onMarkMealComplete: (id: string, dateKey: string) => void;
   onSaveMealForDate: (meal: Omit<MealItem, 'id' | 'timestamp'>) => void;
   onSavePreset: (preset: Omit<SavedMealPreset, 'id' | 'createdAt'>) => void;
   onDeletePreset: (id: string) => void;
@@ -75,7 +75,6 @@ interface HomeScreenProps {
   onOpenEditTargets: () => void;
   onOpenRecipeBuilder: () => void;
   onOpenHistory: () => void;
-  onOpenApiKeyModal: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -91,7 +90,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   waterLogs,
   hydrationReminders,
   onDeleteMeal,
-  onToggleMealComplete,
+  onMarkMealComplete,
   onSaveMealForDate,
   onSavePreset,
   onDeletePreset,
@@ -108,7 +107,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenEditTargets,
   onOpenRecipeBuilder,
   onOpenHistory,
-  onOpenApiKeyModal,
 }) => {
   const [expandedMealId, setExpandedMealId] = useState<string | null>(null);
   const [justLoggedPresetId, setJustLoggedPresetId] = useState<string | null>(null);
@@ -133,8 +131,56 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     endY: number;
   } | null>(null);
   const [isProgressBarPulsing, setIsProgressBarPulsing] = useState(false);
+  const [shakingMealId, setShakingMealId] = useState<string | null>(null);
+  const [lockedNoticeVisible, setLockedNoticeVisible] = useState(false);
+  const shakeTimerRef = useRef<number | null>(null);
+  const lockedNoticeTimerRef = useRef<number | null>(null);
+  const tetherTimerRef = useRef<number | null>(null);
 
-  const handleStartLaserTetherAnimation = (mealId: string, dateKey: string, e: React.MouseEvent<HTMLButtonElement>) => {
+  React.useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+      if (lockedNoticeTimerRef.current !== null) window.clearTimeout(lockedNoticeTimerRef.current);
+      if (tetherTimerRef.current !== null) window.clearTimeout(tetherTimerRef.current);
+    };
+  }, []);
+
+  const triggerLockedMealFeedback = (mealId: string) => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(35);
+      } catch {
+        // Ignore haptic restriction errors
+      }
+    }
+
+    setShakingMealId(mealId);
+    if (shakeTimerRef.current !== null) {
+      window.clearTimeout(shakeTimerRef.current);
+    }
+    shakeTimerRef.current = window.setTimeout(() => {
+      setShakingMealId((curr) => (curr === mealId ? null : curr));
+      shakeTimerRef.current = null;
+    }, 450);
+
+    setLockedNoticeVisible(true);
+    if (lockedNoticeTimerRef.current !== null) {
+      window.clearTimeout(lockedNoticeTimerRef.current);
+    }
+    lockedNoticeTimerRef.current = window.setTimeout(() => {
+      setLockedNoticeVisible(false);
+      lockedNoticeTimerRef.current = null;
+    }, 2000);
+  };
+
+  const handleStartLaserTetherAnimation = (meal: MealItem, e: React.MouseEvent<HTMLButtonElement>) => {
+    if (meal.isCompleted === true) {
+      if (meal.isLocked === true) {
+        triggerLockedMealFeedback(meal.id);
+      }
+      return;
+    }
+
     const btnRect = e.currentTarget.getBoundingClientRect();
     const startX = btnRect.left + btnRect.width / 2;
     const startY = btnRect.top + btnRect.height / 2;
@@ -147,6 +193,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       endX = barRect.left + barRect.width / 2;
       endY = barRect.top + barRect.height / 2;
     }
+
+    // Immediately mark completed + start 5-second grace period
+    onMarkMealComplete(meal.id, meal.date);
 
     void playLaserTetherChime();
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -163,13 +212,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     });
     setIsProgressBarPulsing(true);
 
-    window.setTimeout(() => {
-      onToggleMealComplete(mealId, dateKey);
-    }, 320);
-
-    window.setTimeout(() => {
+    if (tetherTimerRef.current !== null) {
+      window.clearTimeout(tetherTimerRef.current);
+    }
+    tetherTimerRef.current = window.setTimeout(() => {
       setTetherAnimation(null);
       setIsProgressBarPulsing(false);
+      tetherTimerRef.current = null;
     }, 550);
   };
 
@@ -358,8 +407,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <h1 className="leading-tight shrink-0">
             <BrandLogo size="md" showTagline={false} />
           </h1>
-
-          <HeaderKeyActions onOpenApiKeyModal={onOpenApiKeyModal} />
         </div>
         <p className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#CDCBCA]/55 leading-tight truncate mt-1.5">
           <span>PRECISION MACRO HUD</span>
@@ -827,6 +874,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
             )}
 
+            {lockedNoticeVisible && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[80] pointer-events-none px-4 py-2.5 rounded-full text-xs font-medium tracking-tight text-[#CDCBCA] whitespace-nowrap shadow-[0_12px_32px_rgba(0,0,0,0.72)] bg-[#0e0e11]/92 backdrop-blur-2xl border border-[#CDCBCA]/25 inline-flex items-center gap-2"
+              >
+                <Lock className="w-3.5 h-3.5 text-[#D41514] shrink-0" />
+                <span>Locked — Completed meals cannot be unmarked</span>
+              </div>
+            )}
+
             {todayMeals.length === 0 && (
               <SpecularGlassCard className="rounded-2xl p-5 text-center">
                 <div className="space-y-3">
@@ -897,6 +955,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <div className="space-y-2.5 pt-1">
                         {catMeals.map((meal) => {
                           const isCompleted = meal.isCompleted === true;
+                          const isLocked = isCompleted && meal.isLocked === true;
+                          const isShaking = shakingMealId === meal.id;
                           const isExpanded = expandedMealId === meal.id;
                           const hasDetails =
                             (meal.ingredientItems && meal.ingredientItems.length > 0) || meal.healthTips;
@@ -1021,15 +1081,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                                   </span>
                                   <button
                                     type="button"
-                                    onClick={(e) => handleStartLaserTetherAnimation(meal.id, meal.date, e)}
+                                    onClick={(e) => handleStartLaserTetherAnimation(meal, e)}
                                     aria-pressed={isCompleted}
+                                    aria-label={
+                                      isLocked
+                                        ? `${meal.foodName} completed and locked`
+                                        : isCompleted
+                                        ? `${meal.foodName} completed`
+                                        : `Mark ${meal.foodName} complete`
+                                    }
                                     className={
                                       isCompleted
-                                        ? 'bg-[#D41514] hover:bg-[#e11c1b] text-white font-semibold shadow-[0_0_14px_rgba(212,21,20,0.4)] text-xs px-3 py-1.5 rounded-full transition inline-flex items-center gap-1.5 active:scale-[0.97]'
+                                        ? `bg-[#D41514] hover:bg-[#e11c1b] text-white font-semibold shadow-[0_0_14px_rgba(212,21,20,0.4)] text-xs px-3 py-1.5 rounded-full transition inline-flex items-center gap-1.5 active:scale-[0.97] ${isShaking ? 'meal-lock-shake' : ''}`
                                         : 'bg-[#080808]/80 border border-[#CDCBCA]/30 hover:border-[#D41514] text-[#CDCBCA] text-xs font-medium px-3 py-1.5 rounded-full transition inline-flex items-center gap-1.5 active:scale-[0.97]'
                                     }
                                   >
-                                    {isCompleted ? (
+                                    {isLocked ? (
+                                      <>
+                                        <Lock className="w-3 h-3 stroke-[2.5]" />
+                                        <span>Completed</span>
+                                      </>
+                                    ) : isCompleted ? (
                                       <>
                                         <Check className="w-3.5 h-3.5 stroke-[2.75]" />
                                         <span>Completed</span>

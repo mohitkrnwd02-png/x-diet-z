@@ -1,21 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import { UserProfile } from '../types';
 import { calculateScientificTargets } from '../utils/nutrition';
-import { encryptAndSaveGeminiApiKey, useGeminiApiKeyStatus } from '../utils/geminiKey';
+import { saveGeminiApiKey } from '../utils/persistentStore';
 import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
 import { BrandLogo } from '../components/BrandLogo';
 import {
-  ArrowRight,
   ArrowLeft,
   User,
+  AlertCircle,
+  Check,
+  Loader2,
   KeyRound,
   Eye,
   EyeOff,
-  AlertCircle,
-  Check,
   ExternalLink,
-  Loader2,
 } from 'lucide-react';
 
 interface OnboardingScreenProps {
@@ -43,8 +42,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   onCancel,
   isAddingProfile = false,
 }) => {
-  const { hasKey: hasExistingDeviceKey } = useGeminiApiKeyStatus();
-
   const [nameInput, setNameInput] = useState('');
   const [weightInput, setWeightInput] = useState('');
   const [heightInput, setHeightInput] = useState('');
@@ -115,11 +112,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
     setSubmitting(true);
 
     try {
-      const trimmedApiKey = apiKeyInput.trim();
-      if (trimmedApiKey) {
-        await encryptAndSaveGeminiApiKey(trimmedApiKey);
-      }
-
       const activityLevel = initialProfile.activityLevel || 'moderate';
       const calculated = calculateScientificTargets({
         age: parsedAge,
@@ -159,6 +151,11 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
         waterConsumed: isAddingProfile ? 0 : initialProfile.waterConsumed || 0,
         streak: isAddingProfile ? 0 : initialProfile.streak || 0,
       };
+
+      const trimmedApiKey = apiKeyInput.trim();
+      if (trimmedApiKey) {
+        await saveGeminiApiKey(trimmedApiKey);
+      }
 
       void playPureDewPluck('camera');
       triggerNavHaptic('camera');
@@ -381,54 +378,55 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
               )}
             </div>
 
-            {/* Optional Gemini API Key + Direct Link */}
-            <div className="space-y-1.5 pt-1 border-t border-[#CDCBCA]/10">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <label
-                  htmlFor="onboarding-gemini-key"
-                  className="text-xs font-semibold text-[#8E8D8C]"
-                >
-                  Google Gemini API Key (Optional — For AI Photo Scan)
-                </label>
-                <a
-                  href="https://aistudio.google.com/app/apikey"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D41514]/15 border border-[#D41514]/45 text-[11px] font-semibold text-[#ff4d4d] hover:bg-[#D41514]/25 transition-colors shrink-0"
-                >
-                  <span>Get Free API Key ↗</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
-                  <KeyRound className="w-4 h-4" />
+            {!isAddingProfile && (
+              <div className="pt-4 border-t border-[#CDCBCA]/12 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="onboarding-gemini-key"
+                    className="text-xs font-semibold text-[#8E8D8C] leading-snug"
+                  >
+                    Google Gemini API Key (Optional — For AI Photo Scan)
+                  </label>
+                  <a
+                    href="https://aistudio.google.com/app/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-[#CDCBCA] hover:text-white bg-[#101014]/80 hover:bg-[#D41514]/15 border border-[#D41514] shadow-[0_0_12px_rgba(212,21,20,0.22)] transition-all shrink-0"
+                  >
+                    <span>Get Free API Key</span>
+                    <ExternalLink className="w-3 h-3 text-[#D41514]" />
+                  </a>
                 </div>
-                <input
-                  id="onboarding-gemini-key"
-                  type={showApiKey ? 'text' : 'password'}
-                  value={apiKeyInput}
-                  onChange={(e) => setApiKeyInput(e.target.value)}
-                  placeholder={hasExistingDeviceKey ? 'Device key active (paste to replace)...' : 'AIzaSy...'}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="glass-well w-full rounded-xl pl-10 pr-11 py-3 text-sm font-mono text-[#CDCBCA] placeholder:text-[#8E8D8C]/45 bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowApiKey((prev) => !prev)}
-                  aria-label={showApiKey ? 'Hide Gemini API key' : 'Show Gemini API key'}
-                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[#8E8D8C] hover:text-[#CDCBCA] transition-colors"
-                >
-                  {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
 
-              <p className="text-[11px] text-[#8E8D8C] leading-relaxed">
-                Paste your free key now to unlock AI Meal Photo Scanning, or skip and add it anytime later.
-              </p>
-            </div>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
+                    <KeyRound className="w-4 h-4" />
+                  </div>
+                  <input
+                    id="onboarding-gemini-key"
+                    type={showApiKey ? 'text' : 'password'}
+                    value={apiKeyInput}
+                    onChange={(e) => setApiKeyInput(e.target.value)}
+                    placeholder=""
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="glass-well w-full rounded-xl pl-10 pr-11 py-3 text-sm text-[#CDCBCA] bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKey((prev) => !prev)}
+                    aria-label={showApiKey ? 'Hide Gemini API key' : 'Show Gemini API key'}
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#8E8D8C] hover:text-[#CDCBCA] transition-colors"
+                  >
+                    {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-[#8E8D8C] leading-relaxed">
+                  Paste your free key now to unlock AI Meal Photo Scanning, or skip and add it anytime later.
+                </p>
+              </div>
+            )}
 
             {validationError && (
               <div

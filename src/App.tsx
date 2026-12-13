@@ -12,6 +12,7 @@ import {
 import {
   defaultHydrationReminders,
   getBootStateForActiveUser,
+  getGeminiApiKey,
   getOrInitMetaSnapshot,
   hydrateUserDataset,
   requestPersistentStorage,
@@ -68,14 +69,11 @@ const EditTargetsModal = lazy(() =>
 const PastHistoryModal = lazy(() =>
   import('./components/PastHistoryModal').then((m) => ({ default: m.PastHistoryModal }))
 );
-const ApiKeyModal = lazy(() =>
-  import('./components/ApiKeyModal').then((m) => ({ default: m.ApiKeyModal }))
-);
 const UpdateModal = lazy(() =>
   import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
 );
 
-type OverlayId = 'scan' | 'quickAdd' | 'editTargets' | 'history' | 'apiKey';
+type OverlayId = 'scan' | 'quickAdd' | 'editTargets' | 'history';
 
 export default function App() {
   useGlobalDepthCascade();
@@ -174,8 +172,14 @@ export default function App() {
   const [quickAddInitialEntryMode, setQuickAddInitialEntryMode] = useState<'ai' | 'manual'>('ai');
   const [isEditTargetsOpen, setIsEditTargetsOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
   const [isAddingNewProfile, setIsAddingNewProfile] = useState(false);
+  const [undoToast, setUndoToast] = useState<{
+    id: string;
+    dateKey: string;
+    foodName: string;
+    key: number;
+  } | null>(null);
+  const activeLockTimersRef = useRef<Map<string, number>>(new Map());
 
   // History API & Capacitor hardware back synchronization refs (modals take priority over tabs)
   const currentTabRef = useRef<string>(currentTab);
@@ -192,8 +196,6 @@ export default function App() {
   isEditTargetsOpenRef.current = isEditTargetsOpen;
   const isHistoryOpenRef = useRef<boolean>(isHistoryOpen);
   isHistoryOpenRef.current = isHistoryOpen;
-  const isApiKeyModalOpenRef = useRef<boolean>(isApiKeyModalOpen);
-  isApiKeyModalOpenRef.current = isApiKeyModalOpen;
   const latestReleaseRef = useRef<any | null>(latestRelease);
   latestReleaseRef.current = latestRelease;
   const hydrationPromptVisibleRef = useRef<boolean>(hydrationPromptVisible);
@@ -274,9 +276,6 @@ export default function App() {
       case 'history':
         setIsHistoryOpen(false);
         break;
-      case 'apiKey':
-        setIsApiKeyModalOpen(false);
-        break;
     }
   }, []);
 
@@ -339,17 +338,6 @@ export default function App() {
   const tryCloseTopOverlay = useCallback(
     (syncHistoryPop: boolean): boolean => {
       // Top-priority system/nested modals first
-      if (isApiKeyModalOpenRef.current) {
-        if (syncHistoryPop) {
-          closeOverlayWithHistorySync('apiKey');
-        } else {
-          const idx = overlayStackRef.current.lastIndexOf('apiKey');
-          if (idx !== -1) overlayStackRef.current.splice(idx, 1);
-          closeOverlayStateOnly('apiKey');
-        }
-        return true;
-      }
-
       if (latestReleaseRef.current !== null) {
         setLatestRelease(null);
         return true;
@@ -554,11 +542,6 @@ export default function App() {
     pushOverlayHistory('history', 'history');
   }, [pushOverlayHistory]);
 
-  const openApiKeyModal = useCallback(() => {
-    setIsApiKeyModalOpen(true);
-    pushOverlayHistory('apiKey', 'apiKey');
-  }, [pushOverlayHistory]);
-
   const handleSwitchScanToManualMacros = useCallback(() => {
     const idx = overlayStackRef.current.lastIndexOf('scan');
     if (idx !== -1) {
@@ -605,6 +588,7 @@ export default function App() {
   // Hydrate active user dataset from IndexedDB (`x_diet_z_db`) and defer durable storage request
   useEffect(() => {
     void hydrateUserById(initialBoot.activeUserId);
+    void getGeminiApiKey();
     const storageTimer = window.setTimeout(() => {
       void requestPersistentStorage();
     }, 1500);
@@ -865,7 +849,21 @@ export default function App() {
     setOnboardingDone(false);
   };
 
+  const clearAllMealLockTimers = useCallback(() => {
+    activeLockTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    activeLockTimersRef.current.clear();
+    setUndoToast(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      activeLockTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+      activeLockTimersRef.current.clear();
+    };
+  }, []);
+
   const handleDataRestored = async (restoredActiveId: string) => {
+    clearAllMealLockTimers();
     await hydrateUserById(restoredActiveId);
     const freshToday = getTodayDateKey();
     setTodayKey(freshToday);
@@ -873,6 +871,7 @@ export default function App() {
   };
 
   const handleSwitchProfile = async (nextProfileId: string) => {
+    clearAllMealLockTimers();
     switchActiveUserIdInMeta(nextProfileId);
     await hydrateUserById(nextProfileId);
     const freshToday = getTodayDateKey();
@@ -881,6 +880,7 @@ export default function App() {
   };
 
   const handleCompleteAddNewProfile = async (newProfile: UserProfile) => {
+    clearAllMealLockTimers();
     hydratedUserIdRef.current = null;
     const { account, accounts: nextAccounts } = await createIsolatedUserProfileWithProfile(newProfile);
     setAccounts(nextAccounts);
@@ -893,6 +893,7 @@ export default function App() {
   };
 
   const handleDeleteProfile = async (profileIdToDelete: string) => {
+    clearAllMealLockTimers();
     hydratedUserIdRef.current = null;
     const result = await deleteIsolatedUserProfile(profileIdToDelete);
     if (result.deleted) {
@@ -904,6 +905,7 @@ export default function App() {
   };
 
   const handleResetAllData = async () => {
+    clearAllMealLockTimers();
     hydratedUserIdRef.current = null;
     overlayStackRef.current = [];
     tabEntryPushedRef.current = false;
@@ -912,7 +914,6 @@ export default function App() {
     setIsQuickAddOpen(false);
     setIsEditTargetsOpen(false);
     setIsHistoryOpen(false);
-    setIsApiKeyModalOpen(false);
     setCurrentTab('home');
 
     const freshUserId = await resetAllLocalAppData();
@@ -956,6 +957,7 @@ export default function App() {
       fats,
       calories,
       isCompleted: mealData.isCompleted === true,
+      isLocked: mealData.isCompleted === true,
       id: Math.random().toString(36).substring(2, 9),
       timestamp: new Date().toISOString(),
     };
@@ -966,20 +968,88 @@ export default function App() {
     }));
   };
 
-  const handleToggleMealComplete = (id: string, dateKey: string) => {
+  const handleMarkMealComplete = useCallback((id: string, dateKey: string) => {
+    const targetList = mealsByDate[dateKey];
+    const targetMeal = Array.isArray(targetList) ? targetList.find((m) => m.id === id) : undefined;
+    if (!targetMeal || targetMeal.isCompleted === true) {
+      return;
+    }
+
     setMealsByDate((prev) => {
       const existing = prev[dateKey];
       if (!Array.isArray(existing)) return prev;
       return {
         ...prev,
         [dateKey]: existing.map((meal) =>
-          meal.id === id ? { ...meal, isCompleted: meal.isCompleted !== true } : meal
+          meal.id === id && meal.isCompleted !== true
+            ? { ...meal, isCompleted: true, isLocked: false }
+            : meal
         ),
       };
     });
-  };
+
+    const existingTimer = activeLockTimersRef.current.get(id);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+    }
+
+    const timerId = window.setTimeout(() => {
+      activeLockTimersRef.current.delete(id);
+      setMealsByDate((prev) => {
+        const existing = prev[dateKey];
+        if (!Array.isArray(existing)) return prev;
+        return {
+          ...prev,
+          [dateKey]: existing.map((meal) =>
+            meal.id === id && meal.isCompleted === true
+              ? { ...meal, isLocked: true }
+              : meal
+          ),
+        };
+      });
+      setUndoToast((curr) => (curr && curr.id === id ? null : curr));
+    }, 5000);
+
+    activeLockTimersRef.current.set(id, timerId);
+    setUndoToast({
+      id,
+      dateKey,
+      foodName: targetMeal.foodName,
+      key: Date.now(),
+    });
+  }, [mealsByDate]);
+
+  const handleUndoMealComplete = useCallback((id: string, dateKey: string) => {
+    const existingTimer = activeLockTimersRef.current.get(id);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+      activeLockTimersRef.current.delete(id);
+    }
+
+    setMealsByDate((prev) => {
+      const existing = prev[dateKey];
+      if (!Array.isArray(existing)) return prev;
+      return {
+        ...prev,
+        [dateKey]: existing.map((meal) =>
+          meal.id === id && meal.isCompleted === true && meal.isLocked !== true
+            ? { ...meal, isCompleted: false, isLocked: false }
+            : meal
+        ),
+      };
+    });
+
+    setUndoToast((curr) => (curr && curr.id === id ? null : curr));
+  }, []);
 
   const handleDeleteMeal = (id: string, dateKey: string) => {
+    const existingTimer = activeLockTimersRef.current.get(id);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+      activeLockTimersRef.current.delete(id);
+    }
+    setUndoToast((curr) => (curr && curr.id === id ? null : curr));
+
     setMealsByDate((prev) => {
       const existing = prev[dateKey] || [];
       const filtered = existing.filter((m) => m.id !== id);
@@ -992,6 +1062,45 @@ export default function App() {
         ...prev,
         [dateKey]: filtered,
       };
+    });
+  };
+
+  const handleDeleteMealPhotos = (mealIds: string[]) => {
+    const idSet = new Set(mealIds);
+    if (idSet.size === 0) return;
+    setMealsByDate((prev) => {
+      const next: MealsByDate = {};
+      for (const [dateKey, list] of Object.entries(prev)) {
+        next[dateKey] = list.map((meal) => {
+          if (!idSet.has(meal.id)) return meal;
+          const { thumbnailDataUrl: _thumb, imageUrl: _img, ...rest } = meal;
+          return rest;
+        });
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteMealsByIds = (mealIds: string[]) => {
+    const idSet = new Set(mealIds);
+    if (idSet.size === 0) return;
+    idSet.forEach((mealId) => {
+      const existingTimer = activeLockTimersRef.current.get(mealId);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+        activeLockTimersRef.current.delete(mealId);
+      }
+    });
+    setUndoToast((curr) => (curr && idSet.has(curr.id) ? null : curr));
+    setMealsByDate((prev) => {
+      const next: MealsByDate = {};
+      for (const [dateKey, list] of Object.entries(prev)) {
+        const filtered = list.filter((meal) => !idSet.has(meal.id));
+        if (filtered.length > 0) {
+          next[dateKey] = filtered;
+        }
+      }
+      return next;
     });
   };
 
@@ -1174,7 +1283,7 @@ export default function App() {
             waterLogs={waterLogs}
             hydrationReminders={hydrationReminders}
             onDeleteMeal={handleDeleteMeal}
-            onToggleMealComplete={handleToggleMealComplete}
+            onMarkMealComplete={handleMarkMealComplete}
             onSaveMealForDate={handleSaveMeal}
             onSavePreset={handleSavePreset}
             onDeletePreset={handleDeletePreset}
@@ -1191,7 +1300,6 @@ export default function App() {
             onOpenEditTargets={openEditTargetsModal}
             onOpenRecipeBuilder={() => navigateToTab('recipes')}
             onOpenHistory={openHistoryModal}
-            onOpenApiKeyModal={openApiKeyModal}
           />
         )}
         {currentTab === 'analytics' && (
@@ -1203,7 +1311,8 @@ export default function App() {
                 setSelectedDate(dateKey);
                 navigateToTab('home');
               }}
-              onOpenApiKeyModal={openApiKeyModal}
+              onDeleteMealPhotos={handleDeleteMealPhotos}
+              onDeleteMeals={handleDeleteMealsByIds}
             />
           </Suspense>
         )}
@@ -1223,7 +1332,6 @@ export default function App() {
               onOpenEditTargets={openEditTargetsModal}
               onDataRestored={handleDataRestored}
               onResetAllData={handleResetAllData}
-              onOpenApiKeyModal={openApiKeyModal}
               onOpenUpdateModal={(release) => setLatestRelease(release)}
             />
           </Suspense>
@@ -1245,6 +1353,35 @@ export default function App() {
         )}
       </main>
 
+      {/* 5-Second Meal Completion Undo Toast above Bottom Navigation Dock */}
+      {undoToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[75] w-[calc(100%-2rem)] max-w-sm rounded-2xl overflow-hidden shadow-[0_16px_40px_rgba(0,0,0,0.78)] border border-[#CDCBCA]/25 bg-[#0c0c10]/92 backdrop-blur-2xl"
+        >
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <p className="text-xs font-medium text-[#CDCBCA] truncate">
+              <span className="font-semibold text-white">{undoToast.foodName}</span>{' '}
+              <span className="text-[#CDCBCA]/80">marked complete</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => handleUndoMealComplete(undoToast.id, undoToast.dateKey)}
+              className="shrink-0 px-3 py-1 rounded-full text-xs font-bold tracking-tight bg-[#D41514] hover:bg-[#e11c1b] text-white shadow-[0_0_12px_rgba(212,21,20,0.45)] transition active:scale-[0.96]"
+            >
+              Undo
+            </button>
+          </div>
+          <div className="h-[3px] w-full bg-white/10 overflow-hidden">
+            <div
+              key={undoToast.key}
+              className="undo-toast-progress h-full w-full bg-[#D41514] shadow-[0_0_8px_rgba(212,21,20,0.8)]"
+            />
+          </div>
+        </div>
+      )}
+
       {/* Double-Back-to-Exit Toast Pill above Bottom Navigation Dock */}
       {exitToastPill}
 
@@ -1263,7 +1400,6 @@ export default function App() {
             onClose={() => closeOverlayWithHistorySync('scan')}
             onSaveMeal={handleSaveMeal}
             onSavePreset={handleSavePreset}
-            onOpenApiKeyModal={openApiKeyModal}
             onUseManualMacros={handleSwitchScanToManualMacros}
             initialTextQuery={quickTextQuery}
             targetDate={selectedDate}
@@ -1278,7 +1414,6 @@ export default function App() {
             onClose={() => closeOverlayWithHistorySync('quickAdd')}
             onAddMeal={handleSaveMeal}
             onSavePreset={handleSavePreset}
-            onOpenApiKeyModal={openApiKeyModal}
             targetDate={selectedDate}
             mode={quickAddMode}
             initialEntryMode={quickAddInitialEntryMode}
@@ -1310,15 +1445,8 @@ export default function App() {
               setSelectedDate(dateKey);
               navigateToTab('home');
             }}
-          />
-        </Suspense>
-      )}
-
-      {isApiKeyModalOpen && (
-        <Suspense fallback={null}>
-          <ApiKeyModal
-            isOpen={isApiKeyModalOpen}
-            onClose={() => closeOverlayWithHistorySync('apiKey')}
+            onDeleteMealPhotos={handleDeleteMealPhotos}
+            onDeleteMeals={handleDeleteMealsByIds}
           />
         </Suspense>
       )}

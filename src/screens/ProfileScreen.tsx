@@ -18,7 +18,6 @@ import {
   triggerNavHaptic,
 } from '../utils/navFeedback';
 import { BrandLogo } from '../components/BrandLogo';
-import { HeaderKeyActions } from '../components/ApiKeyStatusPill';
 import {
   RotateCcw,
   Check,
@@ -48,7 +47,6 @@ interface ProfileScreenProps {
   onOpenEditTargets: () => void;
   onDataRestored: (restoredActiveId: string) => Promise<void> | void;
   onResetAllData: () => Promise<void> | void;
-  onOpenApiKeyModal: () => void;
   onOpenUpdateModal?: (release: GitHubRelease) => void;
 }
 
@@ -66,7 +64,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenEditTargets,
   onDataRestored,
   onResetAllData,
-  onOpenApiKeyModal,
   onOpenUpdateModal,
 }) => {
   const [formData, setFormData] = useState<UserProfile>(profile);
@@ -243,7 +240,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <div className="shrink-0">
             <BrandLogo size="sm" showTagline={false} />
           </div>
-          <HeaderKeyActions onOpenApiKeyModal={onOpenApiKeyModal} />
         </div>
         <div className="flex items-center justify-between gap-2 mt-1.5">
           <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight truncate">

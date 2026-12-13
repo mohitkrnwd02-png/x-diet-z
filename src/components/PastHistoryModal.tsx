@@ -13,6 +13,8 @@ interface PastHistoryModalProps {
   calorieTarget: number;
   selectedDate: string;
   onSelectDate: (dateKey: string) => void;
+  onDeleteMealPhotos?: (mealIds: string[]) => void;
+  onDeleteMeals?: (mealIds: string[]) => void;
 }
 
 interface DaySummaryRow {
@@ -33,6 +35,8 @@ export const PastHistoryModal: React.FC<PastHistoryModalProps> = ({
   calorieTarget,
   selectedDate,
   onSelectDate,
+  onDeleteMealPhotos,
+  onDeleteMeals,
 }) => {
   const [viewMode, setViewMode] = useState<'days' | 'gallery'>('days');
   const todayKey = getTodayDateKey();
@@ -174,6 +178,8 @@ export const PastHistoryModal: React.FC<PastHistoryModalProps> = ({
                 onSelectDate(dateKey);
                 onClose();
               }}
+              onDeleteMealPhotos={onDeleteMealPhotos}
+              onDeleteMeals={onDeleteMeals}
               columnsClassName="grid-cols-2 sm:grid-cols-3"
             />
           ) : rows.length === 0 ? (

@@ -580,5 +580,48 @@ input:-webkit-autofill:active {
   }
 }
 
+/* ============================================================================
+   One-Way Meal Completion Lock & 5-Second Undo Toast
+   ============================================================================ */
+@keyframes meal-lock-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  40% {
+    transform: translate3d(5px, 0, 0);
+  }
+  60% {
+    transform: translate3d(-3.5px, 0, 0);
+  }
+  80% {
+    transform: translate3d(3.5px, 0, 0);
+  }
+}
 
+.meal-lock-shake {
+  animation: meal-lock-shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
 
+@keyframes undo-toast-shrink {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+.undo-toast-progress {
+  transform-origin: left center;
+  animation: undo-toast-shrink 5000ms linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meal-lock-shake {
+    animation: none !important;
+  }
+}

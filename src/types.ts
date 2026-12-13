@@ -54,6 +54,7 @@ export interface MealItem {
   thumbnailDataUrl?: string;
   timestamp: string;
   isCompleted: boolean;
+  isLocked?: boolean;
 }
 
 export interface FoodAnalysisResult {

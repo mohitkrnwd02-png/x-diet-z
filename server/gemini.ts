@@ -18,27 +18,45 @@ export class GeminiServerError extends Error {
 let cachedClient: GoogleGenAI | null = null;
 let cachedApiKey = '';
 
-function getGeminiClientServer(customApiKey?: string): GoogleGenAI {
-  const apiKey = (customApiKey || process.env.GEMINI_API_KEY || '').trim();
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     throw new GeminiServerError(
       500,
-      'Gemini API key is not configured on the server or device. Please add your personal Gemini API key or configure GEMINI_API_KEY.',
+      'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.',
       'MISSING_GEMINI_KEY'
     );
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
+  if (!cachedClient || cachedApiKey !== apiKey) {
+    cachedApiKey = apiKey;
+    cachedClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
       },
-    },
-  });
+    });
+  }
+  return cachedClient;
 }
 
-function getGeminiClient(): GoogleGenAI {
-  return getGeminiClientServer();
+function parseJsonResponse<T>(rawText: string | undefined, emptyMessage: string): T {
+  const trimmed = (rawText ?? '').trim();
+  if (!trimmed) {
+    throw new GeminiServerError(502, emptyMessage);
+  }
+  let cleaned = trimmed;
+  if (cleaned.startsWith('```json')) {
+    cleaned = cleaned.replace(/^```json/, '').replace(/```$/, '').trim();
+  } else if (cleaned.startsWith('```')) {
+    cleaned = cleaned.replace(/^```/, '').replace(/```$/, '').trim();
+  }
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    throw new GeminiServerError(502, 'Unexpected response format from Gemini AI.');
+  }
 }
 
 function round1(value: number): number {
@@ -335,15 +353,14 @@ function normalizeFoodResponse(raw: Record<string, unknown>): FoodAnalysisResult
 }
 
 export async function estimateQuickMealServer(
-  foodDescription: string,
-  customApiKey?: string
+  foodDescription: string
 ): Promise<QuickEstimateResult> {
   const trimmed = foodDescription.trim();
   if (!trimmed) {
     throw new GeminiServerError(400, 'Please enter a food name or meal description.');
   }
 
-  const ai = getGeminiClientServer(customApiKey);
+  const ai = getGeminiClient();
   const prompt = `Estimate total weight and exact macros for this meal: "${trimmed}".
 Account for standard Indian portions and realistic preparation fats (e.g., 1 tsp oil/ghee = 5g fat for an omelette or tadka if cooked, 1 brown bread slice = ~30g, 1 medium roti = ~35g, 1 glass milk = 250ml, 1 medium banana = ~115g peeled, 1 whole egg = 50g).
 Return total weightGrams, proteinGrams (1 decimal), carbsGrams (1 decimal), fatsGrams (1 decimal), and a concise breakdownSummary array listing each assumed item with its weight.`;
@@ -363,12 +380,10 @@ Return total weightGrams, proteinGrams (1 decimal), carbsGrams (1 decimal), fats
       })
     );
 
-    const text = aiResponse.text;
-    if (!text) {
-      throw new GeminiServerError(502, 'No nutrition estimate returned from AI.');
-    }
-
-    const parsed = JSON.parse(text) as Record<string, unknown>;
+    const parsed = parseJsonResponse<Record<string, unknown>>(
+      aiResponse.text,
+      'No nutrition estimate returned from AI.'
+    );
     const weightGrams = round1(Number(parsed.weightGrams) || 0);
     const proteinGrams = round1(Number(parsed.proteinGrams) || 0);
     const carbsGrams = round1(Number(parsed.carbsGrams) || 0);
@@ -393,15 +408,14 @@ Return total weightGrams, proteinGrams (1 decimal), carbsGrams (1 decimal), fats
 
 export async function analyzeFoodImageServer(
   imageBase64?: string,
-  promptText?: string,
-  customApiKey?: string
+  promptText?: string
 ): Promise<FoodAnalysisResult> {
   const cleanPrompt = typeof promptText === 'string' ? promptText.trim() : '';
   if (!imageBase64 && !cleanPrompt) {
     throw new GeminiServerError(400, 'Please provide either an image or a food description.');
   }
 
-  const ai = getGeminiClientServer(customApiKey);
+  const ai = getGeminiClient();
   const parts: Array<{ inlineData: { data: string; mimeType: string } } | { text: string }> = [];
 
   if (imageBase64) {
@@ -429,12 +443,10 @@ export async function analyzeFoodImageServer(
       })
     );
 
-    const text = aiResponse.text;
-    if (!text) {
-      throw new GeminiServerError(502, 'No response generated from Gemini AI.');
-    }
-
-    const parsedData = JSON.parse(text) as Record<string, unknown>;
+    const parsedData = parseJsonResponse<Record<string, unknown>>(
+      aiResponse.text,
+      'No response generated from Gemini AI.'
+    );
     return normalizeFoodResponse(parsedData);
   } catch (err) {
     mapUpstreamGeminiError(err, 'Failed to analyze food with Gemini AI.');
@@ -504,12 +516,10 @@ Update the meal breakdown accurately using IFCT/USDA per-100g standards to incor
       })
     );
 
-    const text = aiResponse.text;
-    if (!text) {
-      throw new GeminiServerError(502, 'No response generated while refining meal.');
-    }
-
-    const parsedData = JSON.parse(text) as Record<string, unknown>;
+    const parsedData = parseJsonResponse<Record<string, unknown>>(
+      aiResponse.text,
+      'No response generated while refining meal.'
+    );
     return normalizeFoodResponse(parsedData);
   } catch (err) {
     mapUpstreamGeminiError(err, 'Failed to refine meal breakdown.');
@@ -565,12 +575,10 @@ export async function fetchNutritionInsightsServer(
       })
     );
 
-    const text = aiResponse.text;
-    if (!text) {
-      throw new GeminiServerError(502, 'No nutrition insights returned from Gemini AI.');
-    }
-
-    const parsed = JSON.parse(text);
+    const parsed = parseJsonResponse<unknown>(
+      aiResponse.text,
+      'No nutrition insights returned from Gemini AI.'
+    );
     if (!Array.isArray(parsed) || parsed.length === 0) {
       throw new GeminiServerError(502, 'Unexpected response format from Gemini AI.');
     }
@@ -584,15 +592,14 @@ export async function fetchNutritionInsightsServer(
 const INGREDIENT_LOOKUP_MODEL = 'gemini-3.5-flash-lite';
 
 export async function lookupIngredientNutritionServer(
-  itemQuery: string,
-  customApiKey?: string
+  itemQuery: string
 ): Promise<IngredientItem[]> {
   const cleanQuery = itemQuery.trim();
   if (!cleanQuery) {
     throw new GeminiServerError(400, 'Please enter an ingredient or food item to add.');
   }
 
-  const ai = getGeminiClientServer(customApiKey);
+  const ai = getGeminiClient();
   const prompt = `Parse this food entry into one or more individual ingredients with exact ICMR-NIN IFCT 2017 / USDA FoodData Central per-100g nutrition profiles: "${cleanQuery}".
 
 Rules:
@@ -601,7 +608,7 @@ Rules:
 - Return:
   * name: Clean descriptive name (e.g., "Egg Omelette", "Whole Wheat Chapati", "Desi Ghee")
   * defaultUnit: Natural singular unit (e.g., "omelette", "roti", "tsp", "tbsp", "katori", "slice", "glass", "egg", "g")
-  * unitWeightGrams: Realistic weight in grams of 1 defaultUnit (e.g., 100 for 1 egg omelette, 35 for 1 medium roti, 5 for 1 tsp ghee, 150 for 1 katori, 50 for 1 boiled egg, 1 for 1g)
+  * unitWeightGrams: Realistic weight in grams for 1 defaultUnit (e.g., 100 for 1 egg omelette, 35 for 1 medium roti, 5 for 1 tsp ghee, 150 for 1 katori, 50 for 1 boiled egg, 1 for 1g)
   * quantity: Numeric count requested in defaultUnit (e.g., 1, 3, 150)
   * weightGrams: Exact total weight in grams (quantity * unitWeightGrams)
   * proteinPer100g, carbsPer100g, fatsPer100g: Exact macros per 100g from IFCT/USDA.`;
@@ -621,12 +628,10 @@ Rules:
       })
     );
 
-    const text = aiResponse.text;
-    if (!text) {
-      throw new GeminiServerError(502, 'No nutrition data returned from Gemini AI.');
-    }
-
-    const parsed = JSON.parse(text) as { items?: Array<Record<string, unknown>> };
+    const parsed = parseJsonResponse<{ items?: Array<Record<string, unknown>> }>(
+      aiResponse.text,
+      'No nutrition data returned from Gemini AI.'
+    );
     const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
     if (rawItems.length === 0) {
       throw new GeminiServerError(502, 'Could not recognize that ingredient. Try describing the portion clearly.');
@@ -680,36 +685,5 @@ Rules:
     });
   } catch (err) {
     mapUpstreamGeminiError(err, 'Failed to look up ingredient nutrition.');
-  }
-}
-
-export async function verifyGeminiApiKeyServer(customApiKey?: string): Promise<{ ok: true }> {
-  const trimmed = typeof customApiKey === 'string' ? customApiKey.trim() : '';
-  const ai = trimmed
-    ? new GoogleGenAI({
-        apiKey: trimmed,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      })
-    : getGeminiClient();
-
-  try {
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
-      contents: 'Reply with OK.',
-      config: {
-        temperature: 0,
-        maxOutputTokens: 4,
-      },
-    });
-    if (!response) {
-      throw new GeminiServerError(502, 'Gemini API returned an empty verification response.');
-    }
-    return { ok: true };
-  } catch (err) {
-    mapUpstreamGeminiError(err, 'Unable to verify that Gemini API key.');
   }
 }

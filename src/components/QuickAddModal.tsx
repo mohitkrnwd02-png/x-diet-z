@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { IngredientItem, MealCategory, MealItem, SavedMealPreset } from '../types';
-import { isGeminiKeyMissingError, lookupIngredientNutrition } from '../services/api';
-import { useGeminiApiKeyStatus } from '../utils/geminiKey';
+import { lookupIngredientNutrition } from '../services/api';
 import {
   buildIngredientItem,
   calculateAtwaterCalories,
@@ -24,7 +23,6 @@ import {
   Sparkles,
   SlidersHorizontal,
   Camera,
-  KeyRound,
 } from 'lucide-react';
 
 interface QuickAddModalProps {
@@ -32,7 +30,6 @@ interface QuickAddModalProps {
   onClose: () => void;
   onAddMeal: (meal: Omit<MealItem, 'id' | 'timestamp'>) => void;
   onSavePreset?: (preset: Omit<SavedMealPreset, 'id' | 'createdAt'>) => void;
-  onOpenApiKeyModal?: () => void;
   targetDate?: string;
   mode?: 'meal' | 'preset';
   initialEntryMode?: 'ai' | 'manual';
@@ -43,12 +40,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   onClose,
   onAddMeal,
   onSavePreset,
-  onOpenApiKeyModal,
   targetDate,
   mode = 'meal',
   initialEntryMode = 'ai',
 }) => {
-  const { hasKey: hasCustomApiKey } = useGeminiApiKeyStatus();
   const [mealName, setMealName] = useState('');
   const [mealNameEdited, setMealNameEdited] = useState(false);
   const [mealCategory, setMealCategory] = useState<MealCategory>('Lunch');
@@ -68,7 +63,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aiFallbackAvailable, setAiFallbackAvailable] = useState(false);
-  const [missingKeyPrompt, setMissingKeyPrompt] = useState(false);
   const [presetSaved, setPresetSaved] = useState(false);
   const [thumbnailDataUrl, setThumbnailDataUrl] = useState<string | null>(null);
 
@@ -112,18 +106,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     setIsAdding(false);
     setError(null);
     setAiFallbackAvailable(false);
-    setMissingKeyPrompt(false);
     setPresetSaved(false);
     setThumbnailDataUrl(null);
   }, [isOpen, initialEntryMode]);
-
-  useEffect(() => {
-    if (hasCustomApiKey && missingKeyPrompt) {
-      setMissingKeyPrompt(false);
-      setAiFallbackAvailable(false);
-      setError(null);
-    }
-  }, [hasCustomApiKey, missingKeyPrompt]);
 
   const totals = useMemo(() => summarizeIngredients(ingredients), [ingredients]);
 
@@ -163,7 +148,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     if (nextMode === entryMode) return;
     setError(null);
     setAiFallbackAvailable(false);
-    setMissingKeyPrompt(false);
     if (nextMode === 'manual') {
       if (!manualName.trim() && itemQuery.trim()) {
         setManualName(itemQuery.trim());
@@ -184,7 +168,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     }
     setError(null);
     setAiFallbackAvailable(false);
-    setMissingKeyPrompt(false);
     setEntryMode('manual');
   };
 
@@ -196,7 +179,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setError('Offline or AI unavailable — enter macros manually');
       setAiFallbackAvailable(true);
-      setMissingKeyPrompt(false);
       return;
     }
 
@@ -213,7 +195,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     setIsAdding(true);
     setError(null);
     setAiFallbackAvailable(false);
-    setMissingKeyPrompt(false);
 
     try {
       const fetchedItems = await lookupIngredientNutrition(trimmed, controller.signal);
@@ -249,19 +230,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       setPresetSaved(false);
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') return;
-      if (isGeminiKeyMissingError(err)) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'No Gemini API key configured. Add your personal Gemini key or switch to Manual Macros.'
-        );
-        setMissingKeyPrompt(true);
-        setAiFallbackAvailable(true);
-      } else {
-        setError('Offline or AI unavailable — enter macros manually');
-        setMissingKeyPrompt(false);
-        setAiFallbackAvailable(true);
-      }
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Offline or AI unavailable — enter macros manually'
+      );
+      setAiFallbackAvailable(true);
     } finally {
       setIsAdding(false);
     }
@@ -676,7 +650,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                         if (error) {
                           setError(null);
                           setAiFallbackAvailable(false);
-                          setMissingKeyPrompt(false);
                         }
                       }}
                       placeholder="e.g., 2 boiled egg, 3 roti"
@@ -824,37 +797,21 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               )}
             </div>
 
-            {/* Error / Missing-Key / Smart Offline Fallback Card */}
+            {/* Error / Smart Offline Fallback Card */}
             {error && (
               <div className="glass-subcard p-3.5 border border-[#D41514]/45 bg-[#D41514]/12 rounded-2xl space-y-3">
                 <div className="relative z-10 flex items-start gap-2.5 text-[#CDCBCA] text-xs">
                   <AlertCircle className="w-4 h-4 text-[#D41514] shrink-0 mt-0.5" />
                   <span className="leading-relaxed font-medium">{error}</span>
                 </div>
-                {entryMode === 'ai' && (missingKeyPrompt || aiFallbackAvailable) && (
-                  <div
-                    className={`relative z-10 grid gap-2 ${
-                      missingKeyPrompt && onOpenApiKeyModal ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
-                    }`}
-                  >
-                    {missingKeyPrompt && onOpenApiKeyModal && (
-                      <button
-                        type="button"
-                        onClick={onOpenApiKeyModal}
-                        className="glass-btn-crimson py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        <span>Add Gemini API Key</span>
-                      </button>
-                    )}
+                {entryMode === 'ai' && aiFallbackAvailable && (
+                  <div className="relative z-10 grid grid-cols-1 gap-2">
                     <button
                       type="button"
                       onClick={handleSwitchToManualFromFallback}
-                      className={`${
-                        missingKeyPrompt && onOpenApiKeyModal ? 'glass-btn-silver' : 'glass-btn-crimson'
-                      } py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5`}
+                      className="glass-btn-crimson py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
                     >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#D41514]" />
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-white" />
                       <span>Use Manual Macros</span>
                     </button>
                   </div>

@@ -3,26 +3,28 @@ import { UserProfile, MealItem } from '../types';
 import { summarizeMeals } from '../utils/nutrition';
 import { formatLocalDateKey } from '../utils/date';
 import { SpecularGlassCard } from '../components/SpecularGlassCard';
-import { MealPhotoGallery } from '../components/MealPhotoGallery';
+import { MealPhotoGallery, MacroMiniBoxes } from '../components/MealPhotoGallery';
 import { BrandLogo } from '../components/BrandLogo';
-import { HeaderKeyActions } from '../components/ApiKeyStatusPill';
-import { FoodVisualBadge } from '../components/FoodVisualBadge';
-import { BarChart2, Award, Flame, LayoutGrid, List } from 'lucide-react';
+import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
+import { BarChart2, Award, Flame, LayoutGrid, List, Trash2, X } from 'lucide-react';
 
 interface AnalyticsScreenProps {
   profile: UserProfile;
   meals: MealItem[];
   onSelectDate?: (dateKey: string) => void;
-  onOpenApiKeyModal: () => void;
+  onDeleteMealPhotos?: (mealIds: string[]) => void;
+  onDeleteMeals?: (mealIds: string[]) => void;
 }
 
 export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
   profile,
   meals,
   onSelectDate,
-  onOpenApiKeyModal,
+  onDeleteMealPhotos,
+  onDeleteMeals,
 }) => {
   const [historyView, setHistoryView] = useState<'list' | 'gallery'>('gallery');
+  const [pendingDeleteMeal, setPendingDeleteMeal] = useState<MealItem | null>(null);
   const today = new Date();
   const pastDays = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(today);
@@ -49,7 +51,6 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
           <div className="shrink-0">
             <BrandLogo size="sm" showTagline={false} />
           </div>
-          <HeaderKeyActions onOpenApiKeyModal={onOpenApiKeyModal} />
         </div>
         <h1 className="text-lg sm:text-xl font-bold text-[#CDCBCA] leading-tight mt-1.5 truncate">
           Analytics &amp; History
@@ -181,6 +182,8 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
           <MealPhotoGallery
             meals={meals}
             onSelectDate={onSelectDate}
+            onDeleteMealPhotos={onDeleteMealPhotos}
+            onDeleteMeals={onDeleteMeals}
             columnsClassName="grid-cols-2 sm:grid-cols-3 md:grid-cols-4"
           />
         ) : meals.length === 0 ? (
@@ -190,42 +193,153 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
         ) : (
           meals.slice(0, 15).map((meal) => {
             const mealPhoto = meal.thumbnailDataUrl || meal.imageUrl;
+            if (!mealPhoto) {
+              return (
+                <SpecularGlassCard key={meal.id} variant="subcard" className="rounded-2xl p-4 space-y-3">
+                  <MacroMiniBoxes
+                    protein={meal.protein}
+                    carbs={meal.carbs}
+                    fats={meal.fats}
+                  />
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <h3 className="font-semibold text-[#CDCBCA] text-sm truncate">{meal.foodName}</h3>
+                      <p className="text-xs text-[#8E8D8C] tabular-nums mt-0.5">
+                        {meal.category} · {meal.date}
+                      </p>
+                    </div>
+                    <span className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full bg-[rgba(212,21,20,0.16)] border border-[rgba(212,21,20,0.40)] text-xs font-bold text-[#FF6B6B] tabular-nums">
+                      {meal.calories} kcal
+                    </span>
+                  </div>
+                </SpecularGlassCard>
+              );
+            }
+
             return (
-            <SpecularGlassCard key={meal.id} variant="subcard" className="rounded-2xl p-4">
-              <div className="flex items-center justify-between gap-3">
-                {mealPhoto ? (
-                  <img
-                    src={mealPhoto}
-                    alt={meal.foodName}
-                    className="w-14 h-14 rounded-xl object-cover shrink-0 border border-[#CDCBCA]/25"
-                  />
-                ) : (
-                  <FoodVisualBadge
-                    category={meal.category}
-                    foodName={meal.foodName}
-                    size={56}
-                  />
-                )}
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs text-[#8E8D8C] tabular-nums">
-                    {meal.category} · {meal.date}
-                  </p>
-                  <h3 className="font-semibold text-[#CDCBCA] text-sm truncate mt-0.5">{meal.foodName}</h3>
-                  <p className="text-xs text-[#8E8D8C] tabular-nums">
-                    P {Number(meal.protein).toFixed(1)}g · C {Number(meal.carbs).toFixed(1)}g · F{' '}
-                    {Number(meal.fats).toFixed(1)}g
-                  </p>
+              <SpecularGlassCard key={meal.id} variant="subcard" className="rounded-2xl p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="relative w-14 h-14 shrink-0">
+                    <img
+                      src={mealPhoto}
+                      alt={meal.foodName}
+                      className="w-14 h-14 rounded-xl object-cover border border-[#CDCBCA]/25"
+                    />
+                    {onDeleteMealPhotos && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void playPureDewPluck('tab');
+                          triggerNavHaptic('tab');
+                          setPendingDeleteMeal(meal);
+                        }}
+                        className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-black/75 hover:bg-[#D41514] border border-white/20 backdrop-blur-md flex items-center justify-center text-[#CDCBCA] hover:text-white transition-colors"
+                        aria-label={`Delete photo for ${meal.foodName}`}
+                        title="Delete photo"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-[#8E8D8C] tabular-nums">
+                      {meal.category} · {meal.date}
+                    </p>
+                    <h3 className="font-semibold text-[#CDCBCA] text-sm truncate mt-0.5">{meal.foodName}</h3>
+                    <p className="text-xs text-[#8E8D8C] tabular-nums">
+                      P {Number(meal.protein).toFixed(1)}g · C {Number(meal.carbs).toFixed(1)}g · F{' '}
+                      {Number(meal.fats).toFixed(1)}g
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="cascade-t3 text-sm font-bold text-[#E63946] tabular-nums">{meal.calories}</span>
+                    <span className="cascade-t2 text-[11px] text-[#8E8D8C] block">kcal</span>
+                  </div>
                 </div>
-                <div className="text-right shrink-0">
-                  <span className="cascade-t3 text-sm font-bold text-[#E63946] tabular-nums">{meal.calories}</span>
-                  <span className="cascade-t2 text-[11px] text-[#8E8D8C] block">kcal</span>
-                </div>
-              </div>
-            </SpecularGlassCard>
+              </SpecularGlassCard>
             );
           })
         )}
       </div>
+
+      {pendingDeleteMeal && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setPendingDeleteMeal(null);
+            }
+          }}
+          className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="list-delete-photo-modal-title"
+        >
+          <div className="max-w-sm w-full rounded-[24px] p-6 space-y-5 bg-[#0E0E0E] border border-[#CDCBCA]/20 shadow-[0_24px_60px_rgba(0,0,0,0.95)] text-[#CDCBCA]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#FF6B6B]">
+                  <Trash2 className="w-3.5 h-3.5 text-[#D41514]" />
+                  <span>Photo Storage Cleanup</span>
+                </div>
+                <h3 id="list-delete-photo-modal-title" className="text-base font-bold text-[#CDCBCA]">
+                  Delete Meal Photo?
+                </h3>
+                <p className="text-xs text-[#8E8D8C] leading-relaxed">
+                  Free up local storage for &ldquo;{pendingDeleteMeal.foodName}&rdquo;. Your logged calories and macros stay safe unless you delete the entire meal.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingDeleteMeal(null)}
+                className="w-8 h-8 rounded-full bg-white/[0.05] border border-[#CDCBCA]/15 flex items-center justify-center text-[#8E8D8C] hover:text-[#CDCBCA] transition-colors shrink-0"
+                aria-label="Cancel photo deletion"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  void playPureDewPluck('tab');
+                  triggerNavHaptic('tab');
+                  onDeleteMealPhotos?.([pendingDeleteMeal.id]);
+                  setPendingDeleteMeal(null);
+                }}
+                className="glass-btn-crimson w-full py-3 px-4 rounded-xl font-semibold text-xs sm:text-sm text-white flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(212,21,20,0.4)]"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Delete Photo Only (Keep Macros)</span>
+              </button>
+
+              {onDeleteMeals && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void playPureDewPluck('tab');
+                    triggerNavHaptic('tab');
+                    onDeleteMeals([pendingDeleteMeal.id]);
+                    setPendingDeleteMeal(null);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-[#FF6B6B] hover:text-white bg-[#D41514]/10 hover:bg-[#D41514]/25 border border-[#D41514]/35 transition-colors"
+                >
+                  Delete Entire Meal
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setPendingDeleteMeal(null)}
+                className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-[#CDCBCA] bg-white/[0.05] hover:bg-white/[0.10] border border-[#CDCBCA]/15 transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
