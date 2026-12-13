@@ -150,4 +150,4 @@ If you value privacy-first, scientifically accurate fitness tools without subscr
 - **Star this repository** to help more people discover open-source Indian nutrition tracking.
 - **Open an Issue** to suggest new regional Indian dishes, report macro discrepancies, or request features.
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the GNU GPL v3.0
