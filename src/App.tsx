@@ -12,7 +12,6 @@ import {
 import {
   defaultHydrationReminders,
   getBootStateForActiveUser,
-  getGeminiApiKey,
   getOrInitMetaSnapshot,
   hydrateUserDataset,
   requestPersistentStorage,
@@ -588,7 +587,6 @@ export default function App() {
   // Hydrate active user dataset from IndexedDB (`x_diet_z_db`) and defer durable storage request
   useEffect(() => {
     void hydrateUserById(initialBoot.activeUserId);
-    void getGeminiApiKey();
     const storageTimer = window.setTimeout(() => {
       void requestPersistentStorage();
     }, 1500);

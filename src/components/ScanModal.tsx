@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { FoodAnalysisResult, IngredientItem, MealCategory, MealItem, SavedMealPreset } from '../types';
-import { analyzeFoodImage, GeminiApiClientError, refineFoodAnalysis } from '../services/api';
-import { getGeminiApiKey, getGeminiApiKeySync, saveGeminiApiKey } from '../utils/persistentStore';
+import { analyzeFoodImage, refineFoodAnalysis } from '../services/api';
 import {
   buildIngredientItem,
   scaleIngredientByQuantity,
@@ -29,10 +28,6 @@ import {
   Bookmark,
   SlidersHorizontal,
   Cpu,
-  KeyRound,
-  Eye,
-  EyeOff,
-  ExternalLink,
 } from 'lucide-react';
 
 const NEURAL_RADAR_STEPS = [
@@ -85,16 +80,6 @@ export const ScanModal: React.FC<ScanModalProps> = ({
   const [radarFadingOut, setRadarFadingOut] = useState(false);
   const radarFadeTimerRef = useRef<number | null>(null);
 
-  const [hasApiKey, setHasApiKey] = useState<boolean>(() => Boolean(getGeminiApiKeySync()));
-  const [checkingKey, setCheckingKey] = useState<boolean>(false);
-  const [showKeyPrompt, setShowKeyPrompt] = useState<boolean>(false);
-  const [apiKeyInput, setApiKeyInput] = useState<string>('');
-  const [showApiKey, setShowApiKey] = useState<boolean>(false);
-  const [keyPromptError, setKeyPromptError] = useState<string | null>(null);
-  const [savingKey, setSavingKey] = useState<boolean>(false);
-  const [isKeyError, setIsKeyError] = useState<boolean>(false);
-  const pendingTextQueryRef = useRef<string | null>(null);
-
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   // Lock outer page scrolling while the AI Meal Scanner modal is open
@@ -124,12 +109,6 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setShowRadar(false);
       setRadarFadingOut(false);
       setRadarStep(0);
-      setShowKeyPrompt(false);
-      setApiKeyInput('');
-      setShowApiKey(false);
-      setKeyPromptError(null);
-      setIsKeyError(false);
-      pendingTextQueryRef.current = null;
       if (radarFadeTimerRef.current !== null) {
         window.clearTimeout(radarFadeTimerRef.current);
         radarFadeTimerRef.current = null;
@@ -138,52 +117,12 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       return;
     }
 
-    let cancelled = false;
-    const syncKey = getGeminiApiKeySync();
-    if (syncKey) {
-      setHasApiKey(true);
-      setShowKeyPrompt(false);
-      setCheckingKey(false);
-      if (initialTextQuery && initialTextQuery.trim()) {
-        const trimmed = initialTextQuery.trim();
-        setTextPrompt(trimmed);
-        setPresetSaved(false);
-        void runTextAnalysis(trimmed);
-      }
-      return () => {
-        cancelled = true;
-      };
+    if (initialTextQuery && initialTextQuery.trim()) {
+      const trimmed = initialTextQuery.trim();
+      setTextPrompt(trimmed);
+      setPresetSaved(false);
+      void runTextAnalysis(trimmed);
     }
-
-    setCheckingKey(true);
-    void getGeminiApiKey()
-      .then((resolvedKey) => {
-        if (cancelled) return;
-        const found = Boolean(resolvedKey);
-        setHasApiKey(found);
-        setShowKeyPrompt(!found);
-        setCheckingKey(false);
-        if (initialTextQuery && initialTextQuery.trim()) {
-          const trimmed = initialTextQuery.trim();
-          setTextPrompt(trimmed);
-          setPresetSaved(false);
-          if (found) {
-            void runTextAnalysis(trimmed);
-          } else {
-            pendingTextQueryRef.current = trimmed;
-          }
-        }
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setHasApiKey(false);
-        setShowKeyPrompt(true);
-        setCheckingKey(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
   }, [isOpen, initialTextQuery]);
 
   // Cycle Neural Radar status headlines every 1.5s while analyzing
@@ -326,56 +265,15 @@ export const ScanModal: React.FC<ScanModalProps> = ({
     }
   };
 
-  const handleSaveScannerApiKey = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (savingKey) return;
-    const trimmed = apiKeyInput.trim();
-    if (!trimmed) {
-      setKeyPromptError('Please paste a valid Google Gemini API key.');
-      return;
-    }
-
-    setSavingKey(true);
-    setKeyPromptError(null);
-    try {
-      const savedKey = await saveGeminiApiKey(trimmed);
-      if (!savedKey) {
-        setKeyPromptError('Please paste a valid Google Gemini API key.');
-        return;
-      }
-      setHasApiKey(true);
-      setShowKeyPrompt(false);
-      setApiKeyInput('');
-      setError(null);
-      setIsKeyError(false);
-
-      const pendingText = pendingTextQueryRef.current;
-      pendingTextQueryRef.current = null;
-      if (pendingText) {
-        await runTextAnalysis(pendingText);
-      }
-    } finally {
-      setSavingKey(false);
-    }
-  };
-
   const processImage = async (base64Img: string) => {
     setLoading(true);
     setError(null);
-    setIsKeyError(false);
     try {
       const result = await analyzeFoodImage(base64Img);
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
-      if (err instanceof GeminiApiClientError && err.code === 'MISSING_API_KEY') {
-        setHasApiKey(false);
-        setShowKeyPrompt(true);
-        setError(null);
-      } else {
-        setIsKeyError(err instanceof GeminiApiClientError && err.code === 'INVALID_API_KEY');
-        setError(err?.message || 'Failed to analyze food photo.');
-      }
+      setError(err?.message || 'Failed to analyze food photo.');
       setMode('options');
     } finally {
       setLoading(false);
@@ -386,23 +284,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
     if (!query.trim()) return;
     setLoading(true);
     setError(null);
-    setIsKeyError(false);
     try {
       const result = await analyzeFoodImage(undefined, query);
       setAnalysisResult(normalizeResultState(result));
       setMode('result');
     } catch (err: any) {
-      if (err instanceof GeminiApiClientError && err.code === 'MISSING_API_KEY') {
-        pendingTextQueryRef.current = query.trim();
-        setHasApiKey(false);
-        setShowKeyPrompt(true);
-        setError(null);
-        setMode('options');
-      } else {
-        setIsKeyError(err instanceof GeminiApiClientError && err.code === 'INVALID_API_KEY');
-        setError(err?.message || 'Failed to analyze food text.');
-        setMode('text');
-      }
+      setError(err?.message || 'Failed to analyze food text.');
+      setMode('text');
     } finally {
       setLoading(false);
     }
@@ -484,7 +372,6 @@ export const ScanModal: React.FC<ScanModalProps> = ({
 
     setRefining(true);
     setError(null);
-    setIsKeyError(false);
     try {
       const refined = await refineFoodAnalysis(
         analysisResult,
@@ -495,10 +382,6 @@ export const ScanModal: React.FC<ScanModalProps> = ({
       setAnalysisResult(normalizeResultState(refined));
       setRefinementNote('');
     } catch (err: any) {
-      setIsKeyError(
-        err instanceof GeminiApiClientError &&
-          (err.code === 'INVALID_API_KEY' || err.code === 'MISSING_API_KEY')
-      );
       setError(err?.message || 'Could not refine meal with your note.');
     } finally {
       setRefining(false);
@@ -751,27 +634,14 @@ export const ScanModal: React.FC<ScanModalProps> = ({
           )}
 
           {/* Error Liquid Glass Prompt */}
-          {error && !loading && !showKeyPrompt && (
+          {error && !loading && (
             <div className="mx-5 sm:mx-6 mt-5 glass-subcard p-4 bg-[#D41514]/12 border border-[#D41514]/45 rounded-2xl space-y-3">
               <div className="relative z-10 flex items-start gap-2.5 text-[#CDCBCA] text-xs sm:text-sm">
                 <AlertCircle className="w-5 h-5 text-[#D41514] shrink-0 mt-0.5" />
                 <span className="leading-relaxed font-medium">{error}</span>
               </div>
-              <div className="relative z-10 flex flex-col sm:flex-row gap-2">
-                {isKeyError && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowKeyPrompt(true);
-                      setError(null);
-                    }}
-                    className="glass-btn-crimson flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Update API Key</span>
-                  </button>
-                )}
-                {onUseManualMacros && (
+              {onUseManualMacros && (
+                <div className="relative z-10 flex flex-col sm:flex-row gap-2">
                   <button
                     type="button"
                     onClick={onUseManualMacros}
@@ -780,127 +650,13 @@ export const ScanModal: React.FC<ScanModalProps> = ({
                     <SlidersHorizontal className="w-3.5 h-3.5 text-[#D41514]" />
                     <span>Use Manual Macros</span>
                   </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Skipped/Missing Gemini API Key Liquid Glass Prompt */}
-          {!loading && !checkingKey && showKeyPrompt && (
-            <div className="p-5 sm:p-6">
-              <form
-                onSubmit={(e) => void handleSaveScannerApiKey(e)}
-                className="glass-subcard rounded-[24px] p-5 border border-[#CDCBCA]/20 bg-[#0c0c10]/88 space-y-4"
-              >
-                <div className="relative z-10 flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl glass-btn-crimson flex items-center justify-center shrink-0">
-                    <KeyRound className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-1 min-w-0">
-                    <h3 className="text-sm sm:text-base font-bold text-[#CDCBCA]">
-                      Add Gemini API Key to Unlock AI Scanner
-                    </h3>
-                    <p className="text-xs text-[#8E8D8C] leading-relaxed">
-                      Paste your free Google Gemini API key below. It is saved only on this device for direct AI photo and meal scanning.
-                    </p>
-                  </div>
                 </div>
-
-                <div className="relative z-10 flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="scanner-gemini-key"
-                    className="text-xs font-semibold text-[#8E8D8C]"
-                  >
-                    Google Gemini API Key
-                  </label>
-                  <a
-                    href="https://aistudio.google.com/app/apikey"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-[#CDCBCA] hover:text-white bg-[#101014]/80 hover:bg-[#D41514]/15 border border-[#D41514] shadow-[0_0_12px_rgba(212,21,20,0.22)] transition-all shrink-0"
-                  >
-                    <span>Get Free API Key</span>
-                    <ExternalLink className="w-3 h-3 text-[#D41514]" />
-                  </a>
-                </div>
-
-                <div className="relative z-10">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8D8C]">
-                    <KeyRound className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="scanner-gemini-key"
-                    type={showApiKey ? 'text' : 'password'}
-                    value={apiKeyInput}
-                    onChange={(e) => {
-                      setApiKeyInput(e.target.value);
-                      if (keyPromptError) setKeyPromptError(null);
-                    }}
-                    placeholder="Paste your free Gemini API key..."
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="glass-well w-full rounded-xl pl-10 pr-11 py-3 text-sm text-[#CDCBCA] placeholder:text-[#8E8D8C]/60 bg-[#080808]/90 border border-[#CDCBCA]/20 focus:border-[#D41514] outline-none transition-colors font-mono"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowApiKey((prev) => !prev)}
-                    aria-label={showApiKey ? 'Hide Gemini API key' : 'Show Gemini API key'}
-                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#8E8D8C] hover:text-[#CDCBCA] transition-colors"
-                  >
-                    {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-
-                {keyPromptError && (
-                  <div
-                    role="alert"
-                    className="relative z-10 p-3 bg-[#D41514]/15 border border-[#D41514]/50 rounded-xl flex items-center gap-2 text-xs text-[#E63946]"
-                  >
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{keyPromptError}</span>
-                  </div>
-                )}
-
-                <div className="relative z-10 space-y-2 pt-1">
-                  <button
-                    type="submit"
-                    disabled={savingKey}
-                    className="glass-btn-crimson w-full py-3 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
-                  >
-                    {savingKey ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    <span>Save &amp; Unlock AI Scanner</span>
-                  </button>
-
-                  {hasApiKey && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowKeyPrompt(false);
-                        setKeyPromptError(null);
-                      }}
-                      className="glass-btn-silver w-full py-2.5 px-4 rounded-xl text-xs font-semibold"
-                    >
-                      Back to Scanner
-                    </button>
-                  )}
-
-                  {!hasApiKey && onUseManualMacros && (
-                    <button
-                      type="button"
-                      onClick={onUseManualMacros}
-                      className="glass-btn-silver w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#D41514]" />
-                      <span>Use Manual Macros Instead</span>
-                    </button>
-                  )}
-                </div>
-              </form>
+              )}
             </div>
           )}
 
           {/* Mode 1: Options */}
-          {!loading && !checkingKey && !showKeyPrompt && mode === 'options' && (
+          {!loading && mode === 'options' && (
             <div className="p-5 sm:p-6 space-y-4">
               <p className="text-[#8E8D8C] text-sm text-center pb-1">
                 How would you like to log your meal?
@@ -953,14 +709,14 @@ export const ScanModal: React.FC<ScanModalProps> = ({
           )}
 
           {/* Mode 2: Camera View */}
-          {!loading && !checkingKey && !showKeyPrompt && mode === 'camera' && (
+          {!loading && mode === 'camera' && (
             <div className="h-full min-h-[320px] bg-[#080808] flex items-center justify-center">
               <video ref={attachStreamToVideo} autoPlay playsInline muted className="w-full h-full object-cover max-h-[55vh]" />
             </div>
           )}
 
           {/* Mode 3: Text Prompt */}
-          {!loading && !checkingKey && !showKeyPrompt && mode === 'text' && (
+          {!loading && mode === 'text' && (
             <div className="p-5 sm:p-6 space-y-4">
               <div>
                 <h3 className="text-[#CDCBCA] font-semibold">Quick Text Log (Indian & Global Units)</h3>
@@ -979,7 +735,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
           )}
 
           {/* Mode 4: Result Review & Pre-Log Portion Editor */}
-          {!loading && !checkingKey && !showKeyPrompt && mode === 'result' && analysisResult && (
+          {!loading && mode === 'result' && analysisResult && (
             <div className="p-5 sm:p-6 space-y-5">
               {selectedImage && (
                 <div className="relative h-40 rounded-2xl overflow-hidden border border-[rgba(205,203,202,0.18)]">
@@ -1196,7 +952,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
         </div>
 
         {/* 3. Pinned Footer (always visible & clickable at bottom) */}
-        {!loading && !checkingKey && !showKeyPrompt && mode === 'camera' && (
+        {!loading && mode === 'camera' && (
           <div className="relative z-20 shrink-0 bg-[#080808]/95 backdrop-blur-xl border-t border-[rgba(205,203,202,0.16)] px-5 sm:px-6 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:py-4 flex items-center justify-between gap-4">
             <button
               type="button"
@@ -1220,7 +976,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
           </div>
         )}
 
-        {!loading && !checkingKey && !showKeyPrompt && mode === 'text' && (
+        {!loading && mode === 'text' && (
           <div className="relative z-20 shrink-0 bg-[#080808]/95 backdrop-blur-xl border-t border-[rgba(205,203,202,0.16)] px-5 sm:px-6 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:py-4 flex gap-3">
             <button
               type="button"
@@ -1240,7 +996,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({
           </div>
         )}
 
-        {!loading && !checkingKey && !showKeyPrompt && mode === 'result' && analysisResult && (
+        {!loading && mode === 'result' && analysisResult && (
           <div className="relative z-20 shrink-0 bg-[#080808]/95 backdrop-blur-xl border-t border-[rgba(205,203,202,0.16)] px-5 sm:px-6 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:py-4 space-y-2.5">
             {onSavePreset && (
               <button
