@@ -1,6 +1,25 @@
 import React from 'react';
 import { Download, X } from 'lucide-react';
 import { playPureDewPluck, triggerNavHaptic } from '../utils/navFeedback';
+import { Capacitor } from '@capacitor/core';
+
+export function isNativeAndroidApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const win = window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean };
+    };
+    const isCapacitorNative = Boolean(
+      (typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform()) ||
+        win.Capacitor?.isNativePlatform?.()
+    );
+    const hostname = window.location.hostname || '';
+    const isNotVercel = hostname !== 'xdietz.vercel.app' && !hostname.endsWith('.vercel.app');
+    return isCapacitorNative && isNotVercel;
+  } catch {
+    return false;
+  }
+}
 
 export interface GitHubReleaseAsset {
   name?: string;
@@ -46,6 +65,10 @@ function isNewerVersion(latestTag: string, currentTag: string): boolean {
 export async function checkForUpdates(
   manual = false
 ): Promise<{ hasUpdate: boolean; release?: GitHubRelease; message?: string }> {
+  if (!isNativeAndroidApp()) {
+    return { hasUpdate: false };
+  }
+
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { hasUpdate: false, message: 'No internet connection. You are offline.' };
   }
@@ -109,6 +132,10 @@ interface UpdateModalProps {
 }
 
 export const UpdateModal: React.FC<UpdateModalProps> = ({ release, onDismiss }) => {
+  if (!isNativeAndroidApp()) {
+    return null;
+  }
+
   const handleDownload = () => {
     void playPureDewPluck('camera');
     triggerNavHaptic('camera');

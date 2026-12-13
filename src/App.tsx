@@ -24,7 +24,7 @@ import {
   saveUserWaterLogs,
   saveUserHydrationReminders,
   switchActiveUserIdInMeta,
-  createIsolatedUserProfile,
+  createIsolatedUserProfileWithProfile,
   deleteIsolatedUserProfile,
   resetAllLocalAppData,
   flattenMealsByDate,
@@ -40,7 +40,6 @@ import { applyCalorieAdjustment, calculateAtwaterCalories, round1 } from './util
 import { HomeScreen } from './screens/HomeScreen';
 import { Navbar } from './components/Navbar';
 import { HydrationPromptBanner } from './components/HydrationPromptBanner';
-import { AuthScreen, getStoredSession, saveStoredSession, clearStoredSession, SessionState } from './components/AuthScreen';
 import { useGlobalDepthCascade } from './utils/depthCascade';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -81,25 +80,20 @@ type OverlayId = 'scan' | 'quickAdd' | 'editTargets' | 'history' | 'apiKey';
 export default function App() {
   useGlobalDepthCascade();
 
-  const [session, setSession] = useState<SessionState>(() => {
-    const s = getStoredSession();
-    if (s.isAuthenticated && s.activeUserId) {
-      switchActiveUserIdInMeta(s.activeUserId);
-    }
-    return s;
-  });
-
   const [latestRelease, setLatestRelease] = useState<any | null>(null);
 
-  // Check latest GitHub release 1 second after app mount
+  // Check latest GitHub release 1 second after app mount (strictly in native Android APK)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.onLine) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void import('./components/UpdateModal')
-        .then(({ checkForUpdates }) => checkForUpdates(false))
+        .then(({ checkForUpdates, isNativeAndroidApp }) => {
+          if (!isNativeAndroidApp()) return null;
+          return checkForUpdates(false);
+        })
         .then((res) => {
-          if (!cancelled && res.hasUpdate && res.release) {
+          if (res && !cancelled && res.hasUpdate && res.release) {
             setLatestRelease(res.release);
           }
         })
@@ -116,9 +110,8 @@ export default function App() {
   const hydrationSeqRef = useRef<number>(0);
 
   const [initialBoot] = useState(() => {
-    const sessionState = getStoredSession();
     const meta = getOrInitMetaSnapshot();
-    const activeId = sessionState.isAuthenticated && sessionState.activeUserId ? sessionState.activeUserId : meta.activeUserId;
+    const activeId = meta.activeUserId;
     switchActiveUserIdInMeta(activeId);
     recoverLegacyOrGuestDataIfNeeded(activeId);
 
@@ -182,14 +175,15 @@ export default function App() {
   const [isEditTargetsOpen, setIsEditTargetsOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
+  const [isAddingNewProfile, setIsAddingNewProfile] = useState(false);
 
   // History API & Capacitor hardware back synchronization refs (modals take priority over tabs)
   const currentTabRef = useRef<string>(currentTab);
   currentTabRef.current = currentTab;
   const onboardingCompleteRef = useRef<boolean>(onboardingComplete);
   onboardingCompleteRef.current = onboardingComplete;
-  const isAuthenticatedRef = useRef<boolean>(session.isAuthenticated);
-  isAuthenticatedRef.current = session.isAuthenticated;
+  const isAddingNewProfileRef = useRef<boolean>(isAddingNewProfile);
+  isAddingNewProfileRef.current = isAddingNewProfile;
   const isScanOpenRef = useRef<boolean>(isScanOpen);
   isScanOpenRef.current = isScanOpen;
   const isQuickAddOpenRef = useRef<boolean>(isQuickAddOpen);
@@ -396,6 +390,11 @@ export default function App() {
         return true;
       }
 
+      if (isAddingNewProfileRef.current) {
+        setIsAddingNewProfile(false);
+        return true;
+      }
+
       return false;
     },
     [closeOverlayStateOnly, closeOverlayWithHistorySync, scheduleHistoryPop]
@@ -428,12 +427,8 @@ export default function App() {
         return;
       }
 
-      // 2. Second Priority: If authenticated & onboarded on any non-home tab, navigate back to Home tab
-      if (
-        isAuthenticatedRef.current &&
-        onboardingCompleteRef.current &&
-        currentTabRef.current !== 'home'
-      ) {
+      // 2. Second Priority: If onboarded on any non-home tab, navigate back to Home tab
+      if (onboardingCompleteRef.current && currentTabRef.current !== 'home') {
         clearExitToast();
         tabEntryPushedRef.current = false;
         setCurrentTab('home');
@@ -492,11 +487,7 @@ export default function App() {
           }
 
           // 2. Return to Home Tab Second
-          if (
-            isAuthenticatedRef.current &&
-            onboardingCompleteRef.current &&
-            currentTabRef.current !== 'home'
-          ) {
+          if (onboardingCompleteRef.current && currentTabRef.current !== 'home') {
             clearExitToast();
             navigateToTab('home');
             return;
@@ -889,14 +880,16 @@ export default function App() {
     setSelectedDate(freshToday);
   };
 
-  const handleCreateProfile = async (name: string) => {
+  const handleCompleteAddNewProfile = async (newProfile: UserProfile) => {
     hydratedUserIdRef.current = null;
-    const { account, accounts: nextAccounts } = await createIsolatedUserProfile(name);
+    const { account, accounts: nextAccounts } = await createIsolatedUserProfileWithProfile(newProfile);
     setAccounts(nextAccounts);
     await hydrateUserById(account.id);
     const freshToday = getTodayDateKey();
     setTodayKey(freshToday);
     setSelectedDate(freshToday);
+    setIsAddingNewProfile(false);
+    setCurrentTab('home');
   };
 
   const handleDeleteProfile = async (profileIdToDelete: string) => {
@@ -1086,16 +1079,6 @@ export default function App() {
     pushOverlayHistory('scan');
   }, [pushOverlayHistory]);
 
-  const handleLoginSuccess = async (userId: string, username: string) => {
-    setSession({ isAuthenticated: true, activeUserId: userId, username });
-    await handleSwitchProfile(userId);
-  };
-
-  const handleLogout = () => {
-    clearStoredSession();
-    setSession({ isAuthenticated: false, activeUserId: '', username: '' });
-  };
-
   const exitToastPill = exitToastVisible ? (
     <div
       role="status"
@@ -1118,21 +1101,16 @@ export default function App() {
     </Suspense>
   ) : null;
 
-  if (!session.isAuthenticated) {
-    return (
-      <>
-        <AuthScreen onLoginSuccess={handleLoginSuccess} />
-        {exitToastPill}
-        {updateModalNode}
-      </>
-    );
-  }
-
-  if (!onboardingComplete) {
+  if (!onboardingComplete || isAddingNewProfile) {
     return (
       <>
         <Suspense fallback={<div className="min-h-screen bg-[#080808]" />}>
-          <OnboardingScreen initialProfile={profile} onComplete={handleCompleteOnboarding} />
+          <OnboardingScreen
+            initialProfile={isAddingNewProfile ? defaultProfile : profile}
+            isAddingProfile={isAddingNewProfile}
+            onComplete={isAddingNewProfile ? handleCompleteAddNewProfile : handleCompleteOnboarding}
+            onCancel={isAddingNewProfile ? () => setIsAddingNewProfile(false) : undefined}
+          />
         </Suspense>
         {exitToastPill}
         {updateModalNode}
@@ -1239,7 +1217,7 @@ export default function App() {
               totalMeals={allMeals.length}
               totalPresets={presets.length}
               onSwitchProfile={handleSwitchProfile}
-              onCreateProfile={handleCreateProfile}
+              onStartAddProfile={() => setIsAddingNewProfile(true)}
               onDeleteProfile={handleDeleteProfile}
               onResetOnboarding={handleResetOnboarding}
               onOpenEditTargets={openEditTargetsModal}
@@ -1247,7 +1225,6 @@ export default function App() {
               onResetAllData={handleResetAllData}
               onOpenApiKeyModal={openApiKeyModal}
               onOpenUpdateModal={(release) => setLatestRelease(release)}
-              onLogout={handleLogout}
             />
           </Suspense>
         )}

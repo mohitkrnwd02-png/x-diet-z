@@ -26,7 +26,68 @@ function getOrInitDeviceSalt(): string {
   }
 }
 
-export function getStoredGeminiApiKey(): string {
+let cachedDecryptedGeminiKey = '';
+
+function encodeBytesToB64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+async function encryptGeminiApiKeyPayload(plainKey: string): Promise<string> {
+  const trimmed = plainKey.trim();
+  if (!trimmed) return '';
+  if (typeof window === 'undefined' || !window.crypto?.subtle) {
+    return trimmed;
+  }
+  try {
+    const salt = getOrInitDeviceSalt();
+    const enc = new TextEncoder();
+    const iv = new Uint8Array(12);
+    window.crypto.getRandomValues(iv);
+
+    const baseMaterial = await window.crypto.subtle.importKey(
+      'raw',
+      enc.encode('x_diet_z_local_vault_key_v1'),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveKey']
+    );
+
+    const aesKey = await window.crypto.subtle.deriveKey(
+      {
+        name: 'PBKDF2',
+        salt: enc.encode(salt),
+        iterations: 100000,
+        hash: 'SHA-256',
+      },
+      baseMaterial,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt']
+    );
+
+    const cipherBuf = await window.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      aesKey,
+      enc.encode(trimmed)
+    );
+
+    return JSON.stringify({
+      v: 1,
+      alg: 'AES-GCM',
+      iv: encodeBytesToB64(iv),
+      data: encodeBytesToB64(new Uint8Array(cipherBuf)),
+      salt,
+    });
+  } catch {
+    return trimmed;
+  }
+}
+
+function getRawStoredGeminiValue(): string {
   if (typeof window === 'undefined') return '';
   try {
     return (
@@ -38,6 +99,17 @@ export function getStoredGeminiApiKey(): string {
   } catch {
     return '';
   }
+}
+
+export function getStoredGeminiApiKey(): string {
+  if (typeof window === 'undefined') return '';
+  if (cachedDecryptedGeminiKey) return cachedDecryptedGeminiKey;
+  const raw = getRawStoredGeminiValue();
+  if (!raw) return '';
+  if (raw.startsWith('{') || raw.startsWith('enc:')) {
+    return cachedDecryptedGeminiKey;
+  }
+  return raw;
 }
 
 async function tryDecryptAesGcmPayload(rawValue: string): Promise<string> {
@@ -115,19 +187,28 @@ export async function getDecryptedGeminiApiKey(): Promise<string> {
     const primary = window.localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY)?.trim() || '';
     if (primary) {
       const decrypted = await tryDecryptAesGcmPayload(primary);
-      if (decrypted) return decrypted;
+      if (decrypted) {
+        cachedDecryptedGeminiKey = decrypted;
+        return decrypted;
+      }
     }
 
     const deviceKey = window.localStorage.getItem(DEVICE_GEMINI_KEY_STORAGE_KEY)?.trim() || '';
     if (deviceKey) {
       const decryptedDevice = await tryDecryptAesGcmPayload(deviceKey);
-      if (decryptedDevice) return decryptedDevice;
+      if (decryptedDevice) {
+        cachedDecryptedGeminiKey = decryptedDevice;
+        return decryptedDevice;
+      }
     }
 
     const legacy = window.localStorage.getItem(LEGACY_GEMINI_API_KEY_STORAGE_KEY)?.trim() || '';
     if (legacy) {
       const decryptedLegacy = await tryDecryptAesGcmPayload(legacy);
-      if (decryptedLegacy) return decryptedLegacy;
+      if (decryptedLegacy) {
+        cachedDecryptedGeminiKey = decryptedLegacy;
+        return decryptedLegacy;
+      }
     }
 
     // Check IndexedDB persistent store fallback if localStorage was cleared
@@ -154,7 +235,10 @@ export async function getDecryptedGeminiApiKey(): Promise<string> {
       });
       if (idbKey) {
         const decryptedIdb = await tryDecryptAesGcmPayload(idbKey);
-        if (decryptedIdb) return decryptedIdb;
+        if (decryptedIdb) {
+          cachedDecryptedGeminiKey = decryptedIdb;
+          return decryptedIdb;
+        }
       }
     } catch {
       // Ignore IDB read issues
@@ -175,38 +259,80 @@ function notifyGeminiKeyChanged(): void {
   }
 }
 
+async function writeEncryptedPayloadToIdb(payload: string): Promise<void> {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const dbReq = window.indexedDB.open('x_diet_z_db', 1);
+      dbReq.onupgradeneeded = () => {
+        const db = dbReq.result;
+        if (!db.objectStoreNames.contains('user_data')) {
+          db.createObjectStore('user_data');
+        }
+      };
+      dbReq.onerror = () => resolve();
+      dbReq.onsuccess = () => {
+        try {
+          const db = dbReq.result;
+          if (!db.objectStoreNames.contains('user_data')) {
+            db.close();
+            resolve();
+            return;
+          }
+          const tx = db.transaction('user_data', 'readwrite');
+          tx.objectStore('user_data').put(payload, DEVICE_GEMINI_KEY_STORAGE_KEY);
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => {
+            db.close();
+            resolve();
+          };
+        } catch {
+          resolve();
+        }
+      };
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function encryptAndSaveGeminiApiKey(rawKey: string): Promise<string> {
+  const trimmed = rawKey.trim();
+  if (typeof window !== 'undefined') {
+    try {
+      if (trimmed) {
+        cachedDecryptedGeminiKey = trimmed;
+        const encryptedPayload = await encryptGeminiApiKeyPayload(trimmed);
+        window.localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, encryptedPayload);
+        window.localStorage.setItem(DEVICE_GEMINI_KEY_STORAGE_KEY, encryptedPayload);
+        await writeEncryptedPayloadToIdb(encryptedPayload);
+      } else {
+        cachedDecryptedGeminiKey = '';
+        window.localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+        window.localStorage.removeItem(DEVICE_GEMINI_KEY_STORAGE_KEY);
+      }
+    } catch (err) {
+      console.error('Unable to encrypt and persist Gemini API key in vault', err);
+    }
+  }
+  notifyGeminiKeyChanged();
+  return trimmed;
+}
+
 export function saveStoredGeminiApiKey(rawKey: string): string {
   const trimmed = rawKey.trim();
   if (typeof window !== 'undefined') {
     try {
       if (trimmed) {
+        cachedDecryptedGeminiKey = trimmed;
         window.localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, trimmed);
         window.localStorage.setItem(DEVICE_GEMINI_KEY_STORAGE_KEY, trimmed);
-
-        // Also persist redundantly in IndexedDB for 100% durability across APK updates & browser cache wipes
-        try {
-          const dbReq = window.indexedDB.open('x_diet_z_db', 1);
-          dbReq.onupgradeneeded = () => {
-            const db = dbReq.result;
-            if (!db.objectStoreNames.contains('user_data')) {
-              db.createObjectStore('user_data');
-            }
-          };
-          dbReq.onsuccess = () => {
-            try {
-              const db = dbReq.result;
-              if (db.objectStoreNames.contains('user_data')) {
-                const tx = db.transaction('user_data', 'readwrite');
-                tx.objectStore('user_data').put(trimmed, DEVICE_GEMINI_KEY_STORAGE_KEY);
-              }
-            } catch {
-              // Ignore
-            }
-          };
-        } catch {
-          // Ignore IDB write failures
-        }
+        void encryptAndSaveGeminiApiKey(trimmed);
       } else {
+        cachedDecryptedGeminiKey = '';
         window.localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
         window.localStorage.removeItem(DEVICE_GEMINI_KEY_STORAGE_KEY);
       }
@@ -219,7 +345,7 @@ export function saveStoredGeminiApiKey(rawKey: string): string {
 }
 
 export function clearStoredGeminiApiKey(): void {
-  // Requirement: Never erase device-level key on logout or account switch unless explicitly cleared by user
+  // Requirement: Never erase device-level key on account switch unless explicitly cleared by user
   notifyGeminiKeyChanged();
 }
 
@@ -236,13 +362,23 @@ export function useGeminiApiKeyStatus(): {
   refresh: () => void;
 } {
   const [apiKey, setApiKey] = useState<string>(() => getStoredGeminiApiKey());
+  const [rawPresent, setRawPresent] = useState<boolean>(() => Boolean(getRawStoredGeminiValue()));
 
   const refresh = useCallback(() => {
-    setApiKey(getStoredGeminiApiKey());
+    setRawPresent(Boolean(getRawStoredGeminiValue()));
+    const syncVal = getStoredGeminiApiKey();
+    if (syncVal) {
+      setApiKey(syncVal);
+    }
+    void getDecryptedGeminiApiKey().then((decrypted) => {
+      setApiKey(decrypted);
+      setRawPresent(Boolean(decrypted || getRawStoredGeminiValue()));
+    });
   }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    refresh();
     const handleStorage = (e: StorageEvent) => {
       if (e.key === null || e.key === GEMINI_API_KEY_STORAGE_KEY || e.key === DEVICE_GEMINI_KEY_STORAGE_KEY) {
         refresh();
@@ -261,7 +397,7 @@ export function useGeminiApiKeyStatus(): {
 
   return {
     apiKey,
-    hasKey: apiKey.length > 0,
+    hasKey: Boolean(apiKey.length > 0 || rawPresent),
     refresh,
   };
 }

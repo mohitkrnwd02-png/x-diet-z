@@ -1018,12 +1018,10 @@ export function setUserOnboardingStatus(userId: string, completed: boolean, prof
   const nextProfile = profile ?? prevRec?.userProfile ?? { ...defaultProfile };
   let nextAccounts = meta.accounts;
 
-  // Update generic placeholder account label with user's entered name after onboarding
+  // Sync account label with user's entered name after onboarding
   if (completed && nextProfile.name?.trim()) {
     nextAccounts = meta.accounts.map((acc) =>
-      acc.id === userId && (acc.name === 'Primary User' || acc.name === 'Default User')
-        ? { ...acc, name: nextProfile.name.trim() }
-        : acc
+      acc.id === userId ? { ...acc, name: nextProfile.name.trim() } : acc
     );
   }
 
@@ -1161,6 +1159,73 @@ export async function createIsolatedUserProfile(name: string): Promise<{
     idbPut(idKey(newUserId, 'presets'), []),
     idbPut(idKey(newUserId, 'recipes'), []),
     idbPut(idKey(newUserId, 'weightLogs'), []),
+    idbPut(idKey(newUserId, 'waterLogs'), {}),
+    idbPut(idKey(newUserId, 'hydrationReminders'), defaultHydrationReminders),
+  ]);
+
+  return { account: newAccount, accounts: nextAccounts };
+}
+
+export async function createIsolatedUserProfileWithProfile(
+  newProfile: UserProfile
+): Promise<{
+  account: LocalUserAccount;
+  accounts: LocalUserAccount[];
+}> {
+  const trimmedName = newProfile.name.trim() || 'New User';
+  const meta = getOrInitMetaSnapshot();
+  const newUserId = generateUserUuid();
+
+  const newAccount: LocalUserAccount = {
+    id: newUserId,
+    name: trimmedName,
+    createdAt: new Date().toISOString(),
+  };
+
+  const normalizedProfile: UserProfile = {
+    ...defaultProfile,
+    ...newProfile,
+    name: trimmedName,
+  };
+
+  const nextAccounts = [...meta.accounts, newAccount];
+  const nextMeta: XDietZMetaV1 = {
+    ...meta,
+    activeUserId: newUserId,
+    accounts: nextAccounts,
+    users: {
+      ...meta.users,
+      [newUserId]: {
+        userProfile: normalizedProfile,
+        dailyTargets: extractTargets(normalizedProfile),
+        onboardingCompleted: true,
+        lastBackupAt: null,
+      },
+    },
+  };
+  writeMetaToLocalStorage(nextMeta);
+
+  const initialWeights: WeightEntry[] =
+    normalizedProfile.weight > 0
+      ? [{ id: `wt_${Date.now()}`, date: getTodayDateKey(), weightKg: normalizedProfile.weight }]
+      : [];
+
+  saveLocalStorageMirrorForUser(newUserId, {
+    profile: normalizedProfile,
+    mealsByDate: {},
+    presets: [],
+    recipes: [],
+    weightLogs: initialWeights,
+    waterLogs: {},
+    hydrationReminders: { ...defaultHydrationReminders },
+  });
+
+  await Promise.all([
+    idbPut(idKey(newUserId, 'profile'), normalizedProfile),
+    idbPut(idKey(newUserId, 'mealsByDate'), {}),
+    idbPut(idKey(newUserId, 'presets'), []),
+    idbPut(idKey(newUserId, 'recipes'), []),
+    idbPut(idKey(newUserId, 'weightLogs'), initialWeights),
     idbPut(idKey(newUserId, 'waterLogs'), {}),
     idbPut(idKey(newUserId, 'hydrationReminders'), defaultHydrationReminders),
   ]);
@@ -1459,14 +1524,17 @@ export async function resetAllLocalAppData(): Promise<string> {
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.removeItem(X_DIET_Z_META_KEY);
-      const legacyKeys: string[] = [];
+      window.localStorage.removeItem('x_diet_z_accounts_v1');
+      window.localStorage.removeItem('x_diet_z_session_v1');
+      window.localStorage.removeItem('x_diet_z_lockout_v1');
+      const keysToRemove: string[] = [];
       for (let i = 0; i < window.localStorage.length; i++) {
         const key = window.localStorage.key(i);
-        if (key && isLegacyKey(key)) {
-          legacyKeys.push(key);
+        if (key && (isLegacyKey(key) || key.startsWith('x_diet_z_data_'))) {
+          keysToRemove.push(key);
         }
       }
-      legacyKeys.forEach((k) => window.localStorage.removeItem(k));
+      keysToRemove.forEach((k) => window.localStorage.removeItem(k));
     } catch (err) {
       console.error('Error clearing localStorage during reset', err);
     }

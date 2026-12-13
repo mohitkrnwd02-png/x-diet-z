@@ -30,10 +30,9 @@ import {
   Users,
   UserPlus,
   Trash2,
-  LogOut,
   Sparkles,
 } from 'lucide-react';
-import { checkForUpdates, CURRENT_VERSION, GitHubRelease } from '../components/UpdateModal';
+import { checkForUpdates, CURRENT_VERSION, GitHubRelease, isNativeAndroidApp } from '../components/UpdateModal';
 
 interface ProfileScreenProps {
   profile: UserProfile;
@@ -43,7 +42,7 @@ interface ProfileScreenProps {
   totalMeals: number;
   totalPresets: number;
   onSwitchProfile: (profileId: string) => Promise<void> | void;
-  onCreateProfile: (name: string) => Promise<void> | void;
+  onStartAddProfile: () => void;
   onDeleteProfile: (profileId: string) => Promise<void> | void;
   onResetOnboarding: () => void;
   onOpenEditTargets: () => void;
@@ -51,7 +50,6 @@ interface ProfileScreenProps {
   onResetAllData: () => Promise<void> | void;
   onOpenApiKeyModal: () => void;
   onOpenUpdateModal?: (release: GitHubRelease) => void;
-  onLogout: () => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -62,7 +60,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   totalMeals,
   totalPresets,
   onSwitchProfile,
-  onCreateProfile,
+  onStartAddProfile,
   onDeleteProfile,
   onResetOnboarding,
   onOpenEditTargets,
@@ -70,15 +68,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onResetAllData,
   onOpenApiKeyModal,
   onOpenUpdateModal,
-  onLogout,
 }) => {
   const [formData, setFormData] = useState<UserProfile>(profile);
   const [saved, setSaved] = useState(false);
   const [updateToastMessage, setUpdateToastMessage] = useState<string | null>(null);
 
-  // Multi-user profile creation/deletion state
-  const [showAddProfile, setShowAddProfile] = useState(false);
-  const [newProfileName, setNewProfileName] = useState('');
+  // Multi-user profile deletion state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Data Backup, Import & Reset state
@@ -216,15 +211,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     } finally {
       setIsBusyBackupAction(false);
     }
-  };
-
-  const handleCreateProfileSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newProfileName.trim();
-    if (!trimmed) return;
-    await onCreateProfile(trimmed);
-    setNewProfileName('');
-    setShowAddProfile(false);
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -406,76 +392,32 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </form>
       </SpecularGlassCard>
 
-      {/* Account & Session Card */}
-      <SpecularGlassCard className="rounded-3xl p-6">
-        <div className="space-y-4">
-          <div>
-            <h3 className="font-bold text-[#CDCBCA] text-base flex items-center gap-2">
-              <Users className="w-4 h-4 text-[#D41514]" />
-              <span>Account &amp; Session</span>
-            </h3>
-            <p className="text-xs text-[#8E8D8C] mt-0.5">
-              Signed in as <span className="text-[#CDCBCA] font-medium">{profile.name}</span>
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="glass-btn-silver w-full py-3 rounded-xl text-[#E63946] font-semibold text-xs flex items-center justify-center gap-2"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Switch Account / Log Out</span>
-          </button>
-        </div>
-      </SpecularGlassCard>
-
-      {/* Active User Profile Card (Multi-User Shared Device Support) */}
+      {/* Local Profiles Switcher Card (Zero-Login Multi-User Shared Device Support) */}
       <SpecularGlassCard className="rounded-3xl p-6">
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-bold text-[#CDCBCA] text-base flex items-center gap-2">
                 <Users className="w-4 h-4 text-[#D41514]" />
-                <span>Active User Profile</span>
+                <span>Local Profiles</span>
               </h3>
               <p className="text-xs text-[#8E8D8C] mt-0.5">
-                Isolated local storage per user on shared devices
+                Switch profile or add a new local user on this device
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setShowAddProfile((prev) => !prev)}
+              onClick={() => {
+                void playPureDewPluck('tab');
+                triggerNavHaptic('tab');
+                onStartAddProfile();
+              }}
               className="glass-btn-silver px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
             >
               <UserPlus className="w-3.5 h-3.5 text-[#D41514]" />
-              <span>{showAddProfile ? 'Close' : 'Add Profile'}</span>
+              <span>+ Add New Profile</span>
             </button>
           </div>
-
-          {showAddProfile && (
-            <form onSubmit={handleCreateProfileSubmit} className="glass-subcard rounded-2xl p-3.5 space-y-2.5">
-              <label className="relative z-10 text-xs font-semibold text-[#CDCBCA] block">
-                New Local Profile Name
-              </label>
-              <div className="relative z-10 flex gap-2">
-                <input
-                  type="text"
-                  value={newProfileName}
-                  onChange={(e) => setNewProfileName(e.target.value)}
-                  placeholder="e.g. User 2"
-                  maxLength={32}
-                  className="glass-well flex-1 min-w-0 rounded-xl px-3.5 py-2 text-xs sm:text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={!newProfileName.trim()}
-                  className="glass-btn-crimson px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-40 shrink-0"
-                >
-                  Create &amp; Switch
-                </button>
-              </div>
-            </form>
-          )}
 
           <div className="space-y-2">
             {accounts.map((acc) => {
@@ -518,10 +460,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       {!isActive && (
                         <button
                           type="button"
-                          onClick={() => onSwitchProfile(acc.id)}
+                          onClick={() => {
+                            void playPureDewPluck('tab');
+                            triggerNavHaptic('tab');
+                            void onSwitchProfile(acc.id);
+                          }}
                           className="glass-btn-silver px-3 py-1.5 rounded-xl text-xs font-semibold"
                         >
-                          Switch
+                          Switch Profile
                         </button>
                       )}
                       {accounts.length > 1 &&
@@ -785,24 +731,31 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <div className="text-xs font-semibold text-[#8E8D8C]">
           Build <span className="font-mono text-[#CDCBCA]">{CURRENT_VERSION}</span>
         </div>
-        <button
-          type="button"
-          onClick={async () => {
-            void playPureDewPluck('tab');
-            triggerNavHaptic('tab');
-            const res = await checkForUpdates(true);
-            if (res.hasUpdate && res.release) {
-              onOpenUpdateModal?.(res.release);
-            } else if (res.message) {
-              setUpdateToastMessage(res.message);
-              setTimeout(() => setUpdateToastMessage(null), 4000);
-            }
-          }}
-          className="glass-btn-silver px-4 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 text-[#CDCBCA] hover:border-[#D41514]/50"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-[#D41514]" />
-          <span>Check for Updates</span>
-        </button>
+        {isNativeAndroidApp() ? (
+          <button
+            type="button"
+            onClick={async () => {
+              void playPureDewPluck('tab');
+              triggerNavHaptic('tab');
+              const res = await checkForUpdates(true);
+              if (res.hasUpdate && res.release) {
+                onOpenUpdateModal?.(res.release);
+              } else if (res.message) {
+                setUpdateToastMessage(res.message);
+                setTimeout(() => setUpdateToastMessage(null), 4000);
+              }
+            }}
+            className="glass-btn-silver px-4 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 text-[#CDCBCA] hover:border-[#D41514]/50"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#D41514]" />
+            <span>Check for Updates</span>
+          </button>
+        ) : (
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-[#CDCBCA]/15 text-xs font-medium text-[#CDCBCA]/80 mx-auto">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+            <span>Web • Live Synced</span>
+          </div>
+        )}
       </SpecularGlassCard>
 
       {updateToastMessage && (
